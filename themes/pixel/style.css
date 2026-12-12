@@ -1,0 +1,50 @@
+body {
+  background: #17182e;
+  background-image: radial-gradient(#282940 1px, transparent 1px);
+  background-size: 12px 12px;
+  font-family: "Cascadia Mono", Consolas, "Microsoft YaHei", monospace;
+  color: #f4ecd1;
+}
+.world { max-width: 1120px; padding-top: 52px }
+.sky {
+  isolation: isolate;
+  padding: 34px 0 38px;
+  border: 4px solid #0c0f23;
+  background: linear-gradient(#343476, #655398 60%, #da847f);
+  box-shadow: inset 0 0 0 3px #9084bd, 0 5px #0d0e21;
+}
+.sky:before {
+  content: ""; position: absolute; inset: 0;
+  background-image: radial-gradient(#fff9ca 1px, transparent 2px), radial-gradient(#bcacd7 1px,transparent 1px);
+  background-size: 113px 43px, 73px 59px;
+  background-position: 6px 12px, 35px 18px;
+}
+.moon {
+  width: 7px; height: 7px; background: #ffeab1; position: absolute; top: 17%; left: 56%;
+  box-shadow: 7px 0 #ffeab1, 14px 0 #ffeab1, -7px 7px #ffeab1, 0 7px #ffeab1, -7px 14px #ffeab1, 0 14px #ffeab1, -7px 21px #ffeab1, 0 21px #ffeab1, 7px 21px #ffeab1, 0 28px #ffeab1, 7px 28px #ffeab1, 14px 28px #ffeab1, 21px 28px #ffeab1, 28px 21px #ffeab1;
+}
+.ridge {
+  position:absolute; inset:auto 0 0; height:44%; background:#343362;
+  clip-path:polygon(0 63%, 13% 63%, 13% 77%, 24% 77%,24% 64%,28% 64%,28% 46%,32% 46%,32% 32%,36% 32%,36% 50%,40% 50%,40% 66%,47% 66%,47% 82%,54% 82%,54% 62%,58% 62%,58% 47%,61% 47%,61% 32%,64% 32%,64% 16%,68% 16%,68% 32%,72% 32%,72% 54%,76% 54%,76% 66%,82% 66%,82% 79%,94% 79%,94% 62%,100% 62%,100% 100%,0 100%);
+}
+.far { background:#655495; transform:scaleX(-1); height:60% }
+h1 { color:#ffe49a; font-size:clamp(30px,5vw,52px); line-height:1.2; font-weight:900; letter-spacing:-2px; text-shadow:0 4px #3a2346,3px 0 #3a2346; margin:6px 0 10px }
+.hearts { color:#ff8193; font-size:20px; text-shadow:0 3px #51274c }
+.hearts span { color:#fff0b8; font:bold 13px monospace; margin-left:10px }
+.search { max-width:100%; width:260px; background:#1d1d3c; border:3px solid #111229; box-shadow:0 0 0 2px #a89ad0,inset 0 4px #151632 }
+.search::placeholder { color:#b8b0d4 }
+.bar { margin:24px 0 38px }
+.bar button { font-weight:bold; padding:8px 14px; background:#393957; border:2px solid #090c1b; box-shadow:inset 0 2px #656386,0 3px #0a0b18 }
+.bar button:hover, .bar .gold { color:#201631; background:#f8cc6c; box-shadow:inset 0 2px #fff1ba,0 3px #93583e }
+.label { font-size:17px; font-weight:700; color:#b7d8f4 }
+.label[aria-expanded=false]{opacity:.6}
+[data-pinned=true] .label,.rare { color:#ffda71 }
+.slot { min-height:122px; color:#f7f6ff; border:3px solid #101022; background:#30324d; box-shadow:inset 3px 3px #535574,inset -3px -3px #212340,0 3px #0d0d1d }
+[data-pinned=true] .slot { background:#44394b; box-shadow:inset 3px 3px #866458,inset -3px -3px #302538 }
+.slot:hover,.slot:focus-visible { background:#41425f; outline:2px solid #ffd370; outline-offset:-2px }
+.gem { display:grid; place-items:center; background:#f6eddc; color:#312640; width:47px; height:47px; box-shadow:0 3px #aa8d86,0 -3px #fffdf1,3px 0 #aa8d86,-3px 0 #fffdf1 }
+.rare { position:absolute; top:4px; left:10px; font-size:18px }
+.badge { font-size:11px; color:#ffb593 }
+.tip { display:none; background:#111126; color:#fbe1a6; position:absolute; bottom:calc(100% + 4px); left:0; width:100%; padding:8px; border:2px solid #dfb665; font-size:13px; overflow-wrap:anywhere; z-index:4; pointer-events:none }
+.slot:is(:hover,:focus-visible) .tip:not(:empty) { display:block }
+@media(max-width:600px) { .search{width:100%} .bar button{padding:8px 10px} .moon{left:80%} }
