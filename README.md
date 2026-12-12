@@ -42,6 +42,19 @@ MarkDock 是面向个人和家庭内网的自托管书签管理器。一个管�
 
 ### 2. 选择启动方式
 
+**从 GitHub Container Registry 拉取镜像**。镜像发布并设为公开后，下载本仓库的 [compose.yaml](compose.yaml) 和 [.env.example](.env.example)，按上节准备好 `.env`。在本地 `compose.yaml` 的 `markdock` 服务下删除 `build: .`，并将 `image` 改为以下地址。其余配置保持不变。
+
+```yaml
+    image: ghcr.io/sotheboyandthegirlmet/markdock:0.5.0
+```
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+镜像面向 Linux AMD64 和 ARM64。使用固定版本时，升级前先备份数据，修改镜像版本号，再运行上面的两条命令。如果希望每次拉取最新稳定版，可将版本号改为 `latest`。
+
 **从 GitHub 获取了源码**，在包含 `Dockerfile` 和 `compose.yaml` 的目录运行以下命令。首次构建需要联网下载基础镜像和依赖。
 
 ```sh
@@ -176,6 +189,10 @@ npm test
 ```
 
 集成测试使用临时数据库和本地模拟图标服务。主题测试会核对示例包和源码，并检查模板限制。
+
+## 发布镜像
+
+[GitHub Actions 工作流](.github/workflows/docker.yml) 在提交到 `main` 或向其发起 PR 时执行构建和测试。推送形如 `v0.5.0` 的正式版本标签后，测试通过且标签与 `package.json` 版本一致时，工作流会向 GHCR 发布版本号和 `latest` 两个镜像标签。首次发布后，仓库维护者可在 GitHub 的 Packages 中设置镜像可见性。
 
 ## 致谢
 
