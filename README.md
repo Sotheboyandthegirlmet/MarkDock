@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
+  <a href="docs/DEPLOY.md">群晖、Unraid 与 Compose 部署</a> ·
   <a href="#首页操作">首页操作</a> ·
   <a href="#主题">自定义主题</a> ·
   <a href="#数据与备份">数据与备份</a> ·
@@ -22,6 +23,8 @@ MarkDock 是面向个人和家庭内网的自托管书签管理器。一个管�
 - **支持离线主题**。内置 Linear 和像素背包，支持导入 HTML + CSS 主题包。主题可以使用系统浮动导航，也可以自己安排操作按钮。
 
 ## 快速开始
+
+使用发布好的镜像部署到 NAS 或服务器，请直接选择 [群晖 Container Manager](docs/DEPLOY.md#群晖-container-manager)、[Unraid](docs/DEPLOY.md#unraid) 或 [Docker Compose](docs/DEPLOY.md#docker-compose)。指南包含可复制的完整配置、数据目录权限和升级步骤。
 
 准备好 Docker 和 Docker Compose v2，在项目根目录或离线包目录中操作。
 
@@ -42,7 +45,7 @@ MarkDock 是面向个人和家庭内网的自托管书签管理器。一个管�
 
 ### 2. 选择启动方式
 
-**从 GitHub Container Registry 拉取镜像**。镜像发布并设为公开后，下载本仓库的 [compose.yaml](compose.yaml) 和 [.env.example](.env.example)，按上节准备好 `.env`。在本地 `compose.yaml` 的 `markdock` 服务下删除 `build: .`，并将 `image` 改为以下地址。其余配置保持不变。
+**从 GitHub Container Registry 拉取镜像**。下载本仓库的 [compose.yaml](compose.yaml) 和 [.env.example](.env.example)，按上节准备好 `.env`。在本地 `compose.yaml` 的 `markdock` 服务下删除 `build: .`，并将 `image` 改为以下地址。其余配置保持不变。
 
 ```yaml
     image: ghcr.io/sotheboyandthegirlmet/markdock:0.5.0
@@ -192,7 +195,7 @@ npm test
 
 ## 发布镜像
 
-[GitHub Actions 工作流](.github/workflows/docker.yml) 在提交到 `main` 或向其发起 PR 时执行构建和测试。推送形如 `v0.5.0` 的正式版本标签后，测试通过且标签与 `package.json` 版本一致时，工作流会向 GHCR 发布版本号和 `latest` 两个镜像标签。首次发布后，仓库维护者可在 GitHub 的 Packages 中设置镜像可见性。
+[GitHub Actions 工作流](.github/workflows/docker.yml) 在推送到 `main` 或向其发起 PR 时执行构建和测试。只改动 `.md` 文件时自动跳过，文档和代码一起改动时照常运行。推送形如 `v0.5.0` 的正式版本标签后，测试通过且标签与 `package.json` 版本一致时，工作流会向 GHCR 发布版本号和 `latest` 两个镜像标签。
 
 ## 致谢
 
