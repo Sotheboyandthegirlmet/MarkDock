@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { authenticated, board, database, digest } from "../store";
 import { access, maxLogoSize, symbols } from "../model";
@@ -30,6 +30,20 @@ function check(test: unknown, message = "输入有误，请检查后再试"): as
 function secret(password: string, salt = randomBytes(16).toString("hex")) {
   return salt + ":" + scryptSync(password, salt, 64).toString("hex");
 }
+function fetchIconLater(id: number, href: string) {
+  after(async () => {
+    try {
+      const icon = await favicon(new URL(href));
+      if (!icon) return;
+      // Skip if the bookmark was deleted or its URL changed while fetching.
+      database()
+        .prepare("UPDATE bookmarks SET icon=? WHERE id=? AND url=? AND icon IS NULL")
+        .run(icon, id, href);
+    } catch (error) {
+      console.error("MarkDock icon fetch failed", error instanceof Error ? error.name : "unknown");
+    }
+  });
+}
 let failures = 0,
   reset = 0;
 function verify(matches: () => boolean) {
@@ -47,6 +61,7 @@ function verify(matches: () => boolean) {
 export async function POST(request: NextRequest) {
   const json = (data: unknown, status = 200) =>
     NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+  let savedBookmarkId: number | undefined;
   try {
     check(
       request.headers.get("x-navigation") === "1" &&
@@ -168,18 +183,26 @@ export async function POST(request: NextRequest) {
           hash = password ? secret(password) : old.secret;
         }
         const icon =
-          old && new URL(old.url).origin === url.origin && old.icon ? old.icon : await favicon(url);
+          old && new URL(old.url).origin === url.origin && old.icon ? old.icon : null;
         check(db.prepare("SELECT 1 FROM categories WHERE id=?").get(category), "请选择有效分类");
         const values = [name, url.href, description, category, input.access, hash, icon];
-        if (id)
+        let bookmarkId: number;
+        if (id) {
           db.prepare(
             "UPDATE bookmarks SET name=?,url=?,description=?,category=?,access=?,secret=?,icon=? WHERE id=?",
           ).run(...values, id);
-        else
-          db.prepare(
-            `INSERT INTO bookmarks(name,url,description,category,access,secret,icon,position)
+          bookmarkId = id;
+        } else {
+          const inserted = db
+            .prepare(
+              `INSERT INTO bookmarks(name,url,description,category,access,secret,icon,position)
           SELECT ?,?,?,?,?,?,?,COALESCE(MAX(position),-1)+1 FROM bookmarks`,
-          ).run(...values);
+            )
+            .run(...values);
+          bookmarkId = Number(inserted.lastInsertRowid);
+        }
+        savedBookmarkId = bookmarkId;
+        if (!icon) fetchIconLater(bookmarkId, url.href);
         break;
       }
       case "deleteCategory":
@@ -243,7 +266,8 @@ export async function POST(request: NextRequest) {
       default:
         throw new Invalid("未知操作");
     }
-    return json(board(true));
+    const data = board(true);
+    return json(savedBookmarkId === undefined ? data : { ...data, savedBookmarkId });
   } catch (error) {
     if (error instanceof Invalid) return json({ error: error.message }, 400);
     console.error("MarkDock request failed", error instanceof Error ? error.name : "unknown");
