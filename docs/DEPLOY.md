@@ -8,12 +8,12 @@
 | Unraid，已启用 Docker | [Docker 页面手动添加容器](#unraid) | `/mnt/user/appdata/markdock` |
 | Linux 服务器，已安装 Docker Compose v2 | [命令行部署](#docker-compose) | 项目目录下的 `./markdock-data` |
 
-示例使用固定版本 `ghcr.io/sotheboyandthegirlmet/markdock:0.5.0`。将 `192.168.1.20` 替换为设备实际的局域网 IP。示例将宿主机 **3080** 端口映射到容器 **3000/TCP**，因此访问地址为 `http://192.168.1.20:3080`。如果 3080 已被占用，只修改宿主机端口。
+示例使用最新正式版镜像 `ghcr.io/sotheboyandthegirlmet/markdock:latest`。将 `192.168.1.20` 替换为设备实际的局域网 IP。示例将宿主机 **3080** 端口映射到容器 **3000/TCP**，因此访问地址为 `http://192.168.1.20:3080`。如果 3080 已被占用，只修改宿主机端口。
 
 ## 开始前
 
 - **准备密码**。使用密码管理器生成至少 12 个字符的独立随机密码。不要分享含密码的配置文件或截图。建议仅在可信内网访问，跨网络使用时请配置 HTTPS 和访问控制。
-- **准备目录**。将宿主机的专用数据目录以读写方式挂载到容器的 `/data`。容器进程使用 UID 1000、GID 1000，需要在目录内创建和修改文件。请挂载整个目录，保留 SQLite 可能生成的辅助文件。
+- **挂载数据目录**。将专用目录以读写方式挂载到容器的 `/data`，保留 SQLite 可能生成的辅助文件。镜像默认使用 UID 1000、GID 1000。[Unraid 新安装](#unraid)由管理页面创建目录，按下文指定运行用户即可。
 - **保留已有数据**。以下示例按新安装编写。如果之前使用了命名卷，直接换成空目录会创建新库。请先按[迁移步骤](../README.md#迁移到宿主机目录)复制旧数据。
 - **选择初始内容**。本文将 `SEED_DEMO` 设为 `false`，首次启动只有空白首页。想体验示例书签，请在首次启动前设为 `true`。已有数据库不受该选项影响。
 
@@ -36,7 +36,7 @@ SEED_DEMO=false
 ```yaml
 services:
   markdock:
-    image: ghcr.io/sotheboyandthegirlmet/markdock:0.5.0
+    image: ghcr.io/sotheboyandthegirlmet/markdock:latest
     restart: unless-stopped
     ports:
       - "192.168.1.20:3080:3000"
@@ -56,25 +56,24 @@ sudo chown 1000:1000 /volume1/docker/markdock/data
 
 ## Unraid
 
-使用 Unraid 自带的 Docker 管理页面即可。路径和端口填写方式可参考 [Unraid 容器管理文档](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/)。
+**新安装**全程在 [Unraid 的 Docker 页面](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/)完成。直接填写尚不存在的子目录路径，点击 **Apply** 时由 Unraid [创建目录并设置属主为 `99:100`](https://github.com/unraid/webgui/blob/master/emhttp/plugins/dynamix.docker.manager/include/Helpers.php#L525-L533)。无需打开终端或新建共享用户。
 
-1. 在 Unraid 的 `appdata` 共享中为 MarkDock 准备专用目录。如果准备从空目录开始，可以在 Unraid 终端执行以下命令。若目录已存在，请先检查原有数据和权限。
+> **已有数据？** 请保留原来的 Path 和运行用户。如果按旧版指南把目录设为 `1000:1000`，沿用镜像默认用户即可，跳过下表的 `--user=99:100`。只需按[更新与备份](#更新与备份)切换镜像。
 
-```sh
-mkdir /mnt/user/appdata/markdock && chown 1000:1000 /mnt/user/appdata/markdock
-```
-
-2. 打开 **Docker → Add Container**，无需选择社区模板。按下表填写基本信息。
+1. 打开 **Docker → Add Container**，切换到 **Advanced View**（高级视图），按下表填写。
 
 | 字段 | 填写内容 |
 | --- | --- |
 | Name | `markdock` |
-| Repository | `ghcr.io/sotheboyandthegirlmet/markdock:0.5.0` |
+| Repository | `ghcr.io/sotheboyandthegirlmet/markdock:latest` |
 | Network Type | `Bridge` |
 | Privileged | 关闭 |
-| WebUI（可选，在 Advanced View 中） | `http://[IP]:[PORT:3000]` |
+| Extra Parameters（额外参数） | `--user=99:100` |
+| WebUI（可选） | `http://[IP]:[PORT:3000]` |
 
-3. 点击 **Add another Path, Port, Variable, Label or Device**，逐项添加下面的映射和变量。若已有同名条目，编辑原条目即可。
+Docker 的 [`--user` 参数](https://docs.docker.com/engine/containers/run/#user) 让 MarkDock 以新目录的属主身份运行。当前镜像不读取 `PUID`、`PGID` 环境变量。
+
+2. 点击 **Add another Path, Port, Variable, Label or Device**，逐项添加下面的映射和变量。若已有同名条目，编辑原条目即可。
 
 | 类型 | 容器端字段 | 宿主机端或变量值 |
 | --- | --- | --- |
@@ -84,7 +83,7 @@ mkdir /mnt/user/appdata/markdock && chown 1000:1000 /mnt/user/appdata/markdock
 | Variable | Key 填 `TZ` | `Asia/Shanghai` |
 | Variable | Key 填 `SEED_DEMO` | `false` |
 
-4. 点击 **Apply** 或 **Create**，等待安装完成并点击 **Done**。回到 Docker 页面，按需打开 **Auto-Start**。从容器菜单打开 WebUI，或直接访问 Unraid 的局域网地址和宿主机端口。
+3. 点击 **Apply** 或 **Create**，等待安装完成并点击 **Done**。回到 Docker 页面，按需打开 **Auto-Start**。从容器菜单打开 WebUI，按[验证部署](#验证部署)确认书签能保存。
 
 > Unraid 的端口和路径由界面映射完成。无需额外添加 `PORT`、`BIND_IP` 或 `DATA_PATH` 环境变量。请勿将管理端口转发到公网。
 
@@ -115,7 +114,7 @@ SEED_DEMO=false
 ```yaml
 services:
   markdock:
-    image: ghcr.io/sotheboyandthegirlmet/markdock:0.5.0
+    image: ghcr.io/sotheboyandthegirlmet/markdock:latest
     restart: unless-stopped
     ports:
       - "${BIND_IP:-127.0.0.1}:${PORT:-3000}:3000"
@@ -135,12 +134,11 @@ volumes:
 
 ```sh
 docker compose config --quiet
-docker compose pull
-docker compose up -d
+docker compose up -d --pull always
 docker compose ps
 ```
 
-如果配置检查报错，请先修正 `.env` 和 `compose.yaml`。修改部署变量后，重新运行 `docker compose up -d` 以应用新配置。
+如果配置检查报错，请先修正 `.env` 和 `compose.yaml`。只修改部署变量时，可用 `docker compose up -d --pull never` 应用配置并沿用本地镜像。
 
 ## 验证部署
 
@@ -152,13 +150,13 @@ docker compose ps
 
 更新前先停止容器，备份完整的数据目录和配置文件。若使用命名卷，请按 [README 的数据与备份说明](../README.md#数据与备份)处理。不要使用 `docker compose down -v` 清理仍在使用的命名卷。
 
-| 平台 | 升级固定版本的方法 |
-| --- | --- |
-| 群晖 | 编辑项目的 YAML 配置，更新 `image` 末尾的版本号并重新部署，保留原项目路径和数据目录 |
-| Unraid | 编辑容器，修改 Repository 末尾的版本号并应用，保留原 Path 映射 |
-| Docker Compose | 修改 `compose.yaml` 的镜像版本号，再运行 `docker compose pull` 和 `docker compose up -d` |
+如果之前固定了版本号，首次切换时把 `image` 或 **Repository** 改为 `ghcr.io/sotheboyandthegirlmet/markdock:latest`，保留原数据路径、运行用户和环境变量。之后无需再改标签。单纯重启容器不会拉取新镜像。
 
-也可以将 `:0.5.0` 换成 `:latest` 跟随最新发布版。更新时仍需拉取新镜像并用它重建容器，单纯重启不会下载更新。
+| 平台 | 更新到最新正式版 |
+| --- | --- |
+| 群晖 | 在 Container Manager 的「映像」中拉取最新镜像，再用原项目配置重新构建并启动 |
+| Unraid | 首次修改 Repository 后点击 **Apply**。后续在 Docker 页面检查更新，点击 MarkDock 对应的更新按钮 |
+| Docker Compose | 在原项目目录运行 `docker compose up -d --pull always` |
 
 ## 常见问题
 
@@ -166,7 +164,7 @@ docker compose ps
 | --- | --- |
 | 手机无法访问 | 检查访问的是 NAS 的局域网 IP 和宿主机端口。确认端口未被占用，防火墙允许可信局域网访问 |
 | 无法登录 | 确认管理员密码已填写且至少 12 个字符。群晖检查 `markdock.env`，Unraid 检查 Variable，Compose 检查 `.env` |
-| 提示 SQLite 无法打开或只读 | 核对 `/data` 是否映射到可写目录，检查 UID 1000 的目录权限和剩余空间 |
+| 提示 SQLite 无法打开或只读 | 确认 `/data` 为读写挂载且空间充足。Unraid 新安装检查 **Extra Parameters** 中的 `--user=99:100`。目录已存在时，确认运行用户能读写目录及数据库文件，升级后出错先恢复原运行用户 |
 | 更新后书签消失 | 先停止新容器，核对原数据路径或 Compose 项目名。挂载空目录会初始化新数据库，请勿覆盖原库 |
 | 镜像拉取失败 | 检查 NAS 能否访问 `ghcr.io`、镜像名和标签是否正确，以及 CPU 架构是否受支持 |
 

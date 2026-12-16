@@ -24,9 +24,9 @@ MarkDock 是面向个人和家庭内网的自托管书签管理器。一个管�
 
 ## 快速开始
 
-使用发布好的镜像部署到 NAS 或服务器，请直接选择 [群晖 Container Manager](docs/DEPLOY.md#群晖-container-manager)、[Unraid](docs/DEPLOY.md#unraid) 或 [Docker Compose](docs/DEPLOY.md#docker-compose)。指南包含可复制的完整配置、数据目录权限和升级步骤。
+使用发布好的镜像部署到 NAS 或服务器，请直接选择 [群晖 Container Manager](docs/DEPLOY.md#群晖-container-manager)、[Unraid](docs/DEPLOY.md#unraid) 或 [Docker Compose](docs/DEPLOY.md#docker-compose)。Unraid 新安装可全程在 Docker 页面完成，无需打开终端。
 
-准备好 Docker 和 Docker Compose v2，在项目根目录或离线包目录中操作。
+以下步骤适用于 Docker Compose v2。在线部署时，将 [compose.yaml](compose.yaml) 和 [.env.example](.env.example) 下载到同一目录。使用源码或离线包时，直接在项目根目录或解压目录中操作。
 
 ### 1. 配置首次启动
 
@@ -41,22 +41,17 @@ MarkDock 是面向个人和家庭内网的自托管书签管理器。一个管�
 | `TZ` | `Asia/Shanghai` | 容器时区，使用 IANA 时区名称，如 `Asia/Hong_Kong` 或 `UTC` |
 | `SEED_DEMO` | `true` | 首次创建数据库时载入示例书签。想从空库开始，请提前设为 `false` |
 
-**首次部署到 NAS** 时，可以在 `.env` 中设置 `DATA_PATH=/volume1/docker/markdock/data`。请提前创建这个专用目录，确保容器用户（UID 1000、GID 1000）能读写它。请填写目录路径，勿填写数据库文件名。相对路径以 `./` 或 `../` 开头，相对于 `compose.yaml` 所在目录解析。已有书签时，请先按[迁移说明](#迁移到宿主机目录)复制数据。
+**使用宿主机目录**时，请提前创建专用目录，确保容器用户（默认 UID 1000、GID 1000）能读写它。请填写目录路径，勿填写数据库文件名。相对路径以 `./` 或 `../` 开头，相对于 `compose.yaml` 所在目录解析。已有书签时，请先按[迁移说明](#迁移到宿主机目录)复制数据。
 
 ### 2. 选择启动方式
 
-**从 GitHub Container Registry 拉取镜像**。下载本仓库的 [compose.yaml](compose.yaml) 和 [.env.example](.env.example)，按上节准备好 `.env`。在本地 `compose.yaml` 的 `markdock` 服务下删除 `build: .`，并将 `image` 改为以下地址。其余配置保持不变。
-
-```yaml
-    image: ghcr.io/sotheboyandthegirlmet/markdock:0.5.0
-```
+**从 GitHub Container Registry 拉取镜像**。默认镜像为 `ghcr.io/sotheboyandthegirlmet/markdock:latest`，支持 Linux AMD64 和 ARM64。
 
 ```sh
-docker compose pull
-docker compose up -d
+docker compose up -d --no-build --pull always
 ```
 
-镜像面向 Linux AMD64 和 ARM64。使用固定版本时，升级前先备份数据，修改镜像版本号，再运行上面的两条命令。如果希望每次拉取最新稳定版，可将版本号改为 `latest`。
+`latest` 指向最新正式版。升级前先[备份数据](#数据与备份)，再运行上面的命令。单纯重启容器不会下载更新。
 
 **从 GitHub 获取了源码**，在包含 `Dockerfile` 和 `compose.yaml` 的目录运行以下命令。首次构建需要联网下载基础镜像和依赖。
 
@@ -64,16 +59,16 @@ docker compose up -d
 docker compose up -d --build
 ```
 
-**已有 Linux x86-64 离线包**，将镜像归档、`compose.yaml` 和配置好的 `.env` 放在同一目录，再运行以下命令。源码仓库不包含镜像归档。
+**已有 Linux x86-64 离线包**，请使用包内配套的 `compose.yaml`，确保镜像标签与归档一致。在只含一份镜像归档的解压目录中准备好 `.env`，再运行以下命令。
 
 ```sh
-docker load -i markdock-0.5.0-linux-amd64.tar
+docker load -i ./markdock-*-linux-amd64.tar
 docker compose up -d --no-build --pull never
 ```
 
 ### 3. 打开首页
 
-默认访问 [http://127.0.0.1:3000](http://127.0.0.1:3000)。如果设置了 `BIND_IP=192.168.1.20` 和 `PORT=8080`，请访问 `http://192.168.1.20:8080`。修改部署变量后，重新执行对应的 Compose 启动命令。
+默认访问 [http://127.0.0.1:3000](http://127.0.0.1:3000)。如果设置了 `BIND_IP=192.168.1.20` 和 `PORT=8080`，请访问 `http://192.168.1.20:8080`。只修改部署变量时，可用 `docker compose up -d --no-build --pull never` 应用配置并沿用本地镜像。
 
 点击底栏最右侧的**人像**，输入管理员密码。空库用户可以点击底栏的 **＋ → 新建分类**，然后选择 **＋ → 添加书签**。网址需要包含 `http://` 或 `https://`。
 
@@ -195,7 +190,7 @@ npm test
 
 ## 发布镜像
 
-[GitHub Actions 工作流](.github/workflows/docker.yml) 在推送到 `main` 或向其发起 PR 时执行构建和测试。只改动 `.md` 文件时自动跳过，文档和代码一起改动时照常运行。推送形如 `v0.5.0` 的正式版本标签后，测试通过且标签与 `package.json` 版本一致时，工作流会向 GHCR 发布版本号和 `latest` 两个镜像标签。
+[GitHub Actions 工作流](.github/workflows/docker.yml) 在推送到 `main` 或向其发起 PR 时执行构建和测试。只改动 `.md` 文件时自动跳过，文档和代码一起改动时照常运行。推送格式为 `vX.Y.Z` 的正式版本标签后，测试通过且标签与 `package.json` 版本一致时，工作流会向 GHCR 发布版本号和 `latest` 两个镜像标签。
 
 ## 致谢
 

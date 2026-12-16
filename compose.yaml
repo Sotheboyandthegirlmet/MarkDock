@@ -1,6 +1,6 @@
 services:
   markdock:
-    image: markdock:0.5.0
+    image: ghcr.io/sotheboyandthegirlmet/markdock:latest
     build: .
     restart: unless-stopped
     ports:
