@@ -1,10 +1,17 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { Theme } from "./parse";
+import type { Theme } from "./template";
+import { discardPackage, loadTheme, pixelURL, savePackage, type LoadedTheme } from "./cache";
+import { activeKey, backgroundKey, finishThemeStartup, startupTimeout } from "./startup";
+import { maxZip } from "./assets";
 
 const storageKey = "markdock.zip";
-const activeKey = "markdock.activeTheme";
-const pixel = "/themes/pixel.zip";
+
+function resetSelection() {
+  localStorage.removeItem(activeKey);
+  localStorage.removeItem("linkspace.activeTheme");
+  localStorage.removeItem(backgroundKey);
+}
 
 // Move existing browser preferences only after the new key is safely written.
 export function readPreference(key: string) {
@@ -23,68 +30,96 @@ export function readPreference(key: string) {
   return value;
 }
 
-async function read(source: string) {
-  const { parseTheme } = await import("./parse");
-  let bytes: Uint8Array;
-  if (source === pixel) {
-    const response = await fetch(pixel);
-    if (!response.ok) throw new Error("无法读取内置主题");
-    bytes = new Uint8Array(await response.arrayBuffer());
-  } else bytes = Uint8Array.from(atob(source), (ch) => ch.charCodeAt(0));
-  const theme = await parseTheme(bytes);
-  return { theme, source };
+async function migratePackage(source: string, result: LoadedTheme, signal: AbortSignal) {
+  if (source.startsWith("idb:")) return;
+  try {
+    const id = await savePackage(result);
+    // Keep the old Base64 ZIP until the transaction commits and respect changes in other tabs.
+    if (!signal.aborted && id === result.key && readPreference(storageKey) === source) {
+      localStorage.setItem(storageKey, id);
+      localStorage.removeItem("linkspace.zip");
+    }
+  } catch {
+    // The original package is still available for the next visit.
+  }
+}
+
+async function selectCustom(preview: LoadedTheme) {
+  const next = await savePackage(preview);
+  const previous = readPreference(storageKey);
+  try {
+    localStorage.setItem(storageKey, next);
+    localStorage.setItem(activeKey, "custom");
+  } catch (error) {
+    if (previous !== next) {
+      if (previous) localStorage.setItem(storageKey, previous);
+      else localStorage.removeItem(storageKey);
+      discardPackage(next);
+    }
+    throw error;
+  }
+  localStorage.removeItem("linkspace.zip");
+  if (previous !== next) discardPackage(previous);
 }
 
 export function useTheme() {
   const [theme, setTheme] = useState<Theme | null>(null);
-  const [preview, setPreview] = useState<Awaited<ReturnType<typeof read>> | null>(null);
+  const [preview, setPreview] = useState<LoadedTheme | null>(null);
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    function timeout() {
+      controller.abort();
+      setTheme(null);
+      setBusy(false);
+      setIssue("恢复主题超时，已使用 Linear");
+    }
     async function load() {
       try {
-        const data = readPreference(storageKey);
-        if (data) setSaved("已导入主题");
+        if (storageKey in localStorage || "linkspace.zip" in localStorage) setSaved("已导入主题");
         if (new URLSearchParams(location.search).has("safe")) {
-          localStorage.removeItem(activeKey);
-          localStorage.removeItem("linkspace.activeTheme");
+          resetSelection();
+          finishThemeStartup();
           return;
         }
+        // Hydration itself may have taken longer than the startup deadline.
+        if (document.documentElement.dataset.themeLoading === "timeout") return timeout();
         const key = readPreference(activeKey);
-        if (!key) return;
+        if (key !== "pixel" && key !== "custom") return finishThemeStartup();
+        window.addEventListener(startupTimeout, timeout, { signal });
         setBusy(true);
-        const result = await read(key === "pixel" ? pixel : data || "");
-        if (!cancelled) {
-          setTheme(result.theme);
-          if (key !== "pixel") setSaved(result.theme.name);
+        const source = key === "pixel" ? "pixel" : readPreference(storageKey);
+        if (!source) throw new Error("未保存主题");
+        const result = await loadTheme(source, signal);
+        if (signal.aborted) return;
+        setTheme(result.theme);
+        if (key === "custom") {
+          setSaved(result.theme.name);
+          void migratePackage(source, result, signal);
         }
       } catch {
-        if (!cancelled) setIssue("无法恢复主题，已使用 Linear");
+        if (!signal.aborted) {
+          finishThemeStartup();
+          setIssue("无法恢复主题，已使用 Linear");
+        }
       } finally {
-        if (!cancelled) setBusy(false);
+        if (!signal.aborted) setBusy(false);
       }
     }
     void load();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, []);
 
   async function inspect(input: "pixel" | "saved" | File, close: () => void) {
     setBusy(true);
     setIssue("");
     try {
-      const { encode, maxZip } = await import("./parse");
-      if (typeof input !== "string" && input.size > maxZip) throw new Error("压缩包不能超过 1 MiB");
-      const source =
-        input === "pixel"
-          ? pixel
-          : input === "saved"
-            ? readPreference(storageKey) || ""
-            : encode(new Uint8Array(await input.arrayBuffer()));
-      const result = await read(source);
+      const source = input === "saved" ? readPreference(storageKey) : input;
+      if (!source) throw new Error("未保存主题");
+      const result = await loadTheme(source);
       setPreview(result);
       close();
     } catch (error) {
@@ -93,21 +128,36 @@ export function useTheme() {
       setBusy(false);
     }
   }
-  function apply(linear = false) {
+  async function apply(linear = false) {
+    if (busy) return;
+    setBusy(true);
     setIssue("");
     try {
       if (linear) {
-        localStorage.removeItem(activeKey);
+        resetSelection();
       } else if (preview) {
-        if (preview.source !== pixel) {
-          localStorage.setItem(storageKey, preview.source);
+        if (preview.key === "pixel") {
+          localStorage.setItem(activeKey, "pixel");
+        } else {
+          await selectCustom(preview);
           setSaved(preview.theme.name);
         }
-        localStorage.setItem(activeKey, preview.source === pixel ? "pixel" : "custom");
+        localStorage.removeItem(backgroundKey);
+        if (preview.key !== "pixel" && preview.theme.background) {
+          try {
+            localStorage.setItem(backgroundKey, preview.theme.background);
+          } catch {
+            // A full store should not prevent using an already saved theme.
+          }
+        }
       }
     } catch {
-      setIssue("浏览器无法保存主题，请检查可用空间或存储设置");
+      setIssue(!linear && preview && preview.bytes.length > maxZip
+        ? "超过 1 MiB 的主题需要 IndexedDB，请检查浏览器存储权限和可用空间"
+        : "浏览器无法保存主题，请检查可用空间或存储设置");
       if (!linear) return;
+    } finally {
+      setBusy(false);
     }
     setTheme(linear ? null : (preview?.theme ?? null));
     setPreview(null);
@@ -124,6 +174,6 @@ export function useTheme() {
     busy,
     issue,
     saved,
-    pixel,
+    pixel: pixelURL,
   };
 }

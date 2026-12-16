@@ -1,0 +1,151 @@
+import { restoreTheme, type CompiledTheme, type Theme } from "./template.ts";
+import { maxPackage, maxZip } from "./assets.ts";
+
+export const pixelURL = "/themes/pixel.zip";
+const storeName = "packages";
+const compiler = process.env.MARKDOCK_THEME_COMPILER;
+const pixelVersion = process.env.MARKDOCK_PIXEL_VERSION;
+
+type Entry = {
+  bytes: Uint8Array;
+  source: string;
+  pixelVersion?: string;
+  compiler?: string;
+  compiled: CompiledTheme;
+  checksum: number;
+};
+
+export type LoadedTheme = { theme: Theme; key: string; bytes: Uint8Array; cached: boolean };
+
+// Wait for transaction commit before replacing any existing localStorage reference.
+function access<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>) {
+  return new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open("markdock.themes", 1);
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      reject(new Error("主题存储打开超时"));
+    }, 2000);
+    open.onupgradeneeded = () => open.result.createObjectStore(storeName);
+    open.onerror = () => {
+      clearTimeout(timer);
+      reject(open.error);
+    };
+    open.onsuccess = () => {
+      clearTimeout(timer);
+      const db = open.result;
+      try {
+        if (expired) return;
+        const tx = db.transaction(storeName, mode);
+        const request = operation(tx.objectStore(storeName));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error);
+      } catch (error) {
+        reject(error);
+      } finally {
+        db.close();
+      }
+    };
+  });
+}
+
+// Fast corruption check, including on LAN origins without SubtleCrypto.
+// Template allowlists still run on every restore.
+function checksum(value: string | Uint8Array, hash = 2166136261) {
+  if (typeof value === "string") {
+    for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  } else {
+    for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value[i], 16777619);
+  }
+  return hash >>> 0;
+}
+
+function sourceKey(bytes: Uint8Array) {
+  return "idb:" + bytes.length + ":" + checksum(bytes);
+}
+
+function outputChecksum({ apiVersion, name, html, css, pixelChrome, background, tokens, sources, assets }: CompiledTheme) {
+  const metadata = JSON.stringify([apiVersion, name, pixelChrome, background, tokens, sources]);
+  let hash = checksum(css, checksum(html, checksum(metadata)));
+  for (const [path, data] of Object.entries(assets)) hash = checksum(data, checksum(path, hash));
+  return hash;
+}
+
+async function write({ theme, bytes, key }: LoadedTheme) {
+  const { apiVersion, name, pixelChrome, background, tokens, html, css, sources, assets } = theme;
+  const compiled = { apiVersion, name, pixelChrome, background, tokens, html, css, sources, assets };
+  const entry: Entry = {
+    bytes,
+    source: key === "pixel" ? sourceKey(bytes) : key,
+    pixelVersion: key === "pixel" ? pixelVersion : undefined,
+    compiler,
+    compiled,
+    checksum: outputChecksum(compiled),
+  };
+  await access("readwrite", (store) => store.put(entry, key));
+}
+
+async function fetchPixel(signal?: AbortSignal) {
+  const response = await fetch(pixelURL + "?v=" + pixelVersion, { signal });
+  if (!response.ok) throw new Error("无法读取内置主题");
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+export async function loadTheme(input: string | File, signal?: AbortSignal): Promise<LoadedTheme> {
+  signal?.throwIfAborted();
+  let bytes: Uint8Array | undefined;
+  let key: string;
+  if (typeof input === "string" && (input === "pixel" || input.startsWith("idb:"))) {
+    key = input;
+  } else {
+    if (typeof input !== "string" && input.size > maxPackage) throw new Error("压缩包不能超过 9 MiB");
+    bytes = typeof input === "string"
+      ? Uint8Array.from(atob(input), (ch) => ch.charCodeAt(0))
+      : new Uint8Array(await input.arrayBuffer());
+    key = sourceKey(bytes);
+  }
+  const pixel = key === "pixel";
+  const entry: Entry | undefined = await access("readonly", (store) => store.get(key)).catch(() => undefined);
+  signal?.throwIfAborted();
+  if (
+    entry?.bytes instanceof Uint8Array &&
+    entry.bytes.length <= maxPackage &&
+    entry.source === sourceKey(entry.bytes) &&
+    (pixel ? entry.pixelVersion === pixelVersion : entry.source === key) &&
+    (!bytes || bytes.every((value, i) => entry.bytes[i] === value))
+  ) {
+    bytes = entry.bytes;
+    try {
+      if (entry.compiler === compiler && entry.checksum === outputChecksum(entry.compiled)) {
+        return { theme: restoreTheme(entry.compiled), key, bytes, cached: true };
+      }
+    } catch {
+      // Invalid cached output can be rebuilt from the original ZIP below.
+    }
+  }
+  if (!pixel && !bytes) throw new Error("找不到已保存的主题，请重新导入 ZIP");
+  const [{ parseTheme }, zip] = await Promise.all([import("./parse.ts"), bytes ?? fetchPixel(signal)]);
+  signal?.throwIfAborted();
+  const theme = await parseTheme(zip);
+  signal?.throwIfAborted();
+  const result = { theme, bytes: zip, key, cached: false };
+  // New imports are staged only in memory until Apply. Existing entries can be refreshed.
+  if (pixel || input === key) void write(result).catch(() => {});
+  return result;
+}
+
+export async function savePackage(result: LoadedTheme) {
+  try {
+    await write(result);
+    return result.key;
+  } catch {
+    // Private browsing or quota limits can disable IndexedDB.
+    if (result.bytes.length > maxZip) throw new Error("大型主题需要 IndexedDB 存储空间");
+    const { encode } = await import("./parse.ts");
+    return encode(result.bytes);
+  }
+}
+
+export function discardPackage(key: string | null) {
+  if (key?.startsWith("idb:")) void access("readwrite", (store) => store.delete(key)).catch(() => {});
+}

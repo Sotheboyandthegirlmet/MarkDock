@@ -22,6 +22,16 @@ select {
 body {
   background: #fff;
 }
+html[data-theme-loading="pending"],
+html[data-theme-loading="pending"] body {
+  background: var(--theme-background, #f8f9fb);
+  overflow: hidden;
+}
+html[data-theme-loading="pending"] .app {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
 button,
 input,
 select {
@@ -1145,6 +1155,17 @@ p[role="alert"],
   flex: none;
   font-size: 13px;
 }
+.app .previewBar[data-bottom="true"] {
+  top: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+.previewBar[data-bottom="true"] p {
+  top: auto;
+  bottom: 100%;
+}
+@media (max-width: 520px) {
+  .previewBar { gap: 6px; padding: 5px 7px }
+}
 .previewBar p {
   position: absolute;
   top: 100%;
@@ -1187,8 +1208,7 @@ p[role="alert"],
 .linearSample {
   background: linear-gradient(130deg, #e5e0ff, #f2f2fa);
 }
-.linearSample:before,
-.pixelSample:before {
+.linearSample:before {
   content: "";
   display: block;
   position: absolute;
@@ -1207,38 +1227,8 @@ p[role="alert"],
   border-radius: 8px;
 }
 .pixelSample {
-  background: linear-gradient(#484586, #b16c94 55%, #202039 55%);
-}
-.pixelSample:before {
-  background: #343362;
-  inset: 10px 0 0;
-  clip-path: polygon(
-    0 60%,
-    20% 60%,
-    20% 40%,
-    26% 40%,
-    26% 20%,
-    36% 20%,
-    36% 40%,
-    45% 40%,
-    45% 60%,
-    66% 60%,
-    66% 45%,
-    77% 45%,
-    77% 30%,
-    83% 30%,
-    83% 45%,
-    100% 45%,
-    100% 100%,
-    0 100%
-  );
-}
-.pixelSample:after {
-  content: "♥ ♥ ♥";
-  position: absolute;
-  left: 9px;
-  top: 3px;
-  color: #ffbc9a;
+  background: url(/themes/pixel-preview.png) center / cover;
+  image-rendering: pixelated;
 }
 .themeFiles button,
 .themeFiles label {
@@ -1260,4 +1250,214 @@ p[role="alert"],
 }
 .themeFiles label:focus-within {
   outline: 2px solid var(--active);
+}
+
+/* Host-owned controls stay outside the imported theme document. */
+.app[data-tokens] .themeFrame {
+  background: var(--md-background);
+}
+.app[data-tokens] :is(dialog, .previewBar, .toast, .themeExit) {
+  --bg: var(--md-surface);
+  --side: var(--md-background);
+  --text: var(--md-text);
+  --secondary: var(--md-muted);
+  --soft: var(--md-muted);
+  --muted: var(--md-muted);
+  --line: var(--md-border);
+  --accent: var(--md-accent);
+  --active: var(--md-active);
+  --hover: color-mix(in srgb, var(--text) 8%, var(--bg));
+  --tint: color-mix(in srgb, var(--active) 10%, var(--bg));
+  color-scheme: var(--md-scheme);
+  color: var(--text);
+  background: var(--bg);
+  border: var(--md-border-width) solid var(--line);
+  border-radius: var(--md-radius);
+  box-shadow: var(--md-shadow);
+  backdrop-filter: none;
+}
+.app[data-tokens] dialog::backdrop {
+  background: #0b102660;
+  backdrop-filter: blur(var(--md-blur));
+}
+.app[data-tokens] :is(dialog, .previewBar) :is(button, input, select, .themeFiles label, .logoEditor, .themeChoices span, .symbols label, .switch) {
+  border-radius: var(--md-control-radius);
+}
+.app[data-tokens] dialog .swatches button { border-radius: min(50%, var(--md-control-radius)) }
+.app[data-tokens] dialog :is(input, select, .sortRow, .siteEntry, .logoEditor, .themeChoices button, .buttons button:not(.primary)) {
+  border-width: var(--md-border-width);
+}
+.app[data-tokens] dialog :is(input, select, .sortRow) {
+  background: var(--side);
+  accent-color: var(--active);
+}
+.app[data-tokens] dialog :is(input, select):focus {
+  border-color: var(--active);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.app[data-tokens] :is(dialog, .previewBar) :focus-visible,
+.app[data-tokens] .themeExit:focus-visible {
+  outline-color: var(--active);
+}
+.app[data-tokens] :is(dialog h2, .sortRow svg) { color: var(--active) }
+.app[data-tokens] :is(dialog, .previewBar) .primary {
+  background: var(--accent);
+  color: var(--md-on-accent);
+  box-shadow: inset 0 -2px #0002, 0 0 0 1px var(--active);
+}
+.app[data-tokens] dialog .primary.red {
+  background: var(--md-danger);
+  color: var(--md-on-danger);
+  box-shadow: inset 0 -2px #0002;
+}
+.app[data-tokens] :is(dialog, .previewBar) .primary:not(:disabled):hover {
+  box-shadow: inset 0 -3px #0003, 0 0 0 2px var(--bg), 0 0 0 4px var(--active);
+}
+.app[data-tokens] dialog .danger,
+.app[data-tokens] p[role="alert"] {
+  color: var(--md-danger);
+}
+.app[data-tokens] .toast[role="alert"] { border-color: var(--md-danger) }
+.app[data-tokens] .previewBar p {
+  right: 0;
+  width: 100%;
+  margin-block: 8px;
+  border: 1px solid var(--md-danger);
+  border-radius: var(--md-control-radius);
+}
+.app[data-tokens] .themeExit:not(:disabled):hover { background: var(--hover) }
+.app[data-tokens] dialog .sortRow:is(:hover, [aria-pressed="true"]) { background: var(--tint) }
+
+/* Legacy v1 chrome preset. */
+.app[data-chrome="pixel"] :is(.dock, .context, .previewBar, .toast, .themeExit, dialog) {
+  --bg: #272540;
+  --side: #343150;
+  --text: #faf5ff;
+  --secondary: #cac5e3;
+  --line: #524e78;
+  --soft: #cac5e3;
+  --accent: #ffda84;
+  --active: #fff2c6;
+  --hover: #4b456b;
+  --tint: #514569;
+  color: var(--text);
+  background: var(--bg);
+  border: 2px solid #827ba6;
+  border-radius: 0;
+  box-shadow: 0 0 0 3px #15132b, 0 5px 0 3px #13122794, inset 0 0 0 2px #403d60;
+  backdrop-filter: none;
+  color-scheme: dark;
+}
+[data-chrome="pixel"] dialog :is(button, input, select, .themeFiles label, .siteEntry, .logoEditor, .themeChoices span) {
+  border-radius: 0;
+}
+[data-chrome="pixel"] dialog h2,
+[data-chrome="pixel"] dialog .themeHeading a { color: #ffda84 }
+[data-chrome="pixel"] dialog .danger { color: #ff9e97 }
+[data-chrome="pixel"] dialog .themeChoices button[aria-pressed="true"] { border-color: #ffda84 }
+[data-chrome="pixel"] dialog .themeFiles label { box-shadow: inset 0 -3px #1c1933 }
+[data-chrome="pixel"] dialog .primary:not(.red) {
+  color: #241e38;
+  background: #ffda84;
+  box-shadow: inset 0 -3px #df9148;
+}
+[data-chrome="pixel"] dialog .primary:not(.red):hover { background: #ffebaa }
+[data-chrome="pixel"] dialog .primary.red { background: #b03c50 }
+[data-chrome="pixel"] dialog::backdrop { background: #0b092290; backdrop-filter: none }
+[data-chrome="pixel"] .dock {
+  padding: 7px;
+  gap: 4px;
+  width: min(524px, calc(100vw - 24px));
+  bottom: calc(20px + env(safe-area-inset-bottom));
+}
+[data-chrome="pixel"] .dock > span {
+  background: #13132b;
+  box-shadow: 2px 0 #59577a;
+  height: 30px;
+  width: 2px;
+}
+[data-chrome="pixel"] .dock button {
+  flex: 1;
+  height: 46px;
+  margin: 0;
+  border-radius: 0;
+  background: #383754;
+  border: 2px solid #15142b;
+  box-shadow: inset 2px 2px #59587d, inset -2px -3px #292644;
+}
+[data-chrome="pixel"] .dock button:is(.selected, [aria-expanded="true"], :hover, :focus-visible) {
+  background: #615070;
+  border-color: #ffda84;
+  box-shadow: inset 0 -3px #392e52;
+  transform: none;
+}
+[data-chrome="pixel"] .dock button:active { transform: translateY(2px) }
+[data-chrome="pixel"] .dock button:before {
+  background: #26223e;
+  border: 2px solid #9682a6;
+  border-radius: 0;
+  color: #ffdf90;
+  box-shadow: 0 0 0 2px #15132b;
+}
+[data-chrome="pixel"] .dock button:after {
+  content: "";
+  position: static;
+  width: min(32px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 0;
+  background: url(/themes/pixel-tools.png) var(--tool, 0%) center / 1100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+[data-chrome="pixel"] .dock svg { display: none }
+[data-chrome="pixel"] .dock button:has(.lucide-star) { --tool: 10% }
+[data-chrome="pixel"] .dock button:has(.lucide-folders) { --tool: 20% }
+[data-chrome="pixel"] .dock button:has(.lucide-search) { --tool: 30% }
+[data-chrome="pixel"] .dock button:has(.lucide-arrow-up-down) { --tool: 40% }
+[data-chrome="pixel"] .dock button:has(.lucide-plus) { --tool: 50% }
+[data-chrome="pixel"] .dock button:has(.lucide-moon) { --tool: 60% }
+[data-chrome="pixel"] .dock button:has(.lucide-sun) { --tool: 70% }
+[data-chrome="pixel"] .dock button:has(.lucide-settings-2) { --tool: 80% }
+[data-chrome="pixel"] .dock button:has(.lucide-user-round) { --tool: 90% }
+[data-chrome="pixel"] .dock button:has(.lucide-log-out) { --tool: 100% }
+[data-chrome="pixel"] .context { padding: 8px; width: min(232px, calc(100vw - 16px)) }
+[data-chrome="pixel"] .context > small {
+  color: #ffda84;
+  font-weight: 700;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 2px solid #534e71;
+  font-size: 13px;
+}
+[data-chrome="pixel"] .context button {
+  min-height: 38px;
+  border-radius: 0;
+  font-weight: 500;
+  font-size: 14px;
+}
+[data-chrome="pixel"] .context button:hover:not(:disabled),
+[data-chrome="pixel"] .context button:focus-visible {
+  background: #ffda84;
+  box-shadow: inset 0 -3px #df9148;
+  color: #241e38;
+}
+[data-chrome="pixel"] .context button.danger { color: #ff9e97 }
+[data-chrome="pixel"] .context button.danger:is(:hover, :focus-visible) {
+  background: #ff9e97;
+  box-shadow: inset 0 -3px #c86773;
+  color: #241e38;
+}
+[data-chrome="pixel"] .previewBar { top: 14px; right: 16px }
+[data-chrome="pixel"] .previewBar button { border-radius: 0; padding: 5px 9px }
+[data-chrome="pixel"] .previewBar .primary {
+  background: #ffda84;
+  box-shadow: inset 0 -3px #df9148;
+  color: #241e38;
+  font-weight: bold;
+}
+@media (max-width: 540px) {
+  [data-chrome="pixel"] .dock { padding: 4px; gap: 1px }
+  [data-chrome="pixel"] .dock button { height: 40px }
+  [data-chrome="pixel"] .dock > span { display: none }
+  [data-chrome="pixel"] .previewBar { font-size: 12px; padding: 4px 6px; gap: 5px }
 }

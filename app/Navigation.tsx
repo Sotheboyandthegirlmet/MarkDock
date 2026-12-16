@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpDown,
   BookOpen,
@@ -12,7 +12,6 @@ import {
   CodeXml,
   Ellipsis,
   Folder,
-  Folders,
   Globe,
   LayoutGrid,
   List,
@@ -23,7 +22,6 @@ import {
   PinOff,
   FolderPlus,
   ArrowUpToLine,
-  LogOut,
   Monitor,
   Moon,
   PanelLeft,
@@ -43,8 +41,11 @@ import {
 } from "lucide-react";
 import { access, maxLogoSize, symbols, type Board, type Bookmark, type Category, type Site } from "./model";
 import { activeIconWatches, maxIconPolls, mergeIcons, watchSavedIcon, type IconWatch } from "./iconWatch";
-import { ContextMenu, type Menu } from "./ContextMenu";
+import Dock from "./Dock";
+import { ContextMenu, type Menu, type MenuItem } from "./ContextMenu";
+import type { RenderComponent } from "./themes/ThemePage";
 import ThemePage from "./themes/ThemePage";
+import { resolveTokens } from "./themes/tokens";
 import { readPreference, useTheme } from "./themes/useTheme";
 import SortList, { SortArea, SortableCard } from "./SortList";
 
@@ -205,6 +206,19 @@ function SiteFields({ site }: { site: Site }) {
   );
 }
 
+function PreviewBar({ children }: { children: React.ReactNode }) {
+  const [bottom, setBottom] = useState(false);
+  const label = bottom ? "将预览条移到顶部" : "将预览条移到底部";
+  return (
+    <div className="previewBar" data-bottom={bottom}>
+      <button className="icon" aria-label={label} title={label} onClick={() => setBottom(!bottom)}>
+        <ArrowUpDown size={15} />
+      </button>
+      {children}
+    </div>
+  );
+}
+
 export default function Navigation({ initial }: { initial: Board }) {
   const themes = useTheme();
   const { theme } = themes;
@@ -217,6 +231,8 @@ export default function Navigation({ initial }: { initial: Board }) {
   const [collapsed, setCollapsed] = useState<number[]>([]);
   const [sidebar, setSidebar] = useState(false);
   const [prefs, setPrefs] = useState(defaults);
+  const variables = useMemo(() => resolveTokens(theme?.tokens, prefs.dark, prefs.accent),
+    [theme?.tokens, prefs.dark, prefs.accent]);
   const [modal, setModal] = useState<Modal | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -225,6 +241,7 @@ export default function Navigation({ initial }: { initial: Board }) {
   const [sort, setSort] = useState("default");
   const [menu, setMenu] = useState<Menu | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  useEffect(closeMenu, [theme, closeMenu]);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     if (!notice) return;
@@ -471,158 +488,110 @@ export default function Navigation({ initial }: { initial: Board }) {
     manage(categories.length ? { type: "bookmark", cat: category } : { type: "category" });
   const editing = (type === "category" && cat) || (type === "bookmark" && book);
   const deleting = type === "deleteBookmark" || type === "deleteCategory";
-  function menuItems(m: Menu) {
+  const inFrame = theme?.apiVersion === 2;
+  function menuItems(m: Menu): (MenuItem | null)[] {
     const b = m.book,
       c = m.cat;
-    const option = (icon: React.ReactNode, label: string, run: () => void, danger = false) => (
-      <button type="button" key={label} role="menuitem" className={danger ? "danger" : ""} onClick={run}>
-        {icon}
-        {label}
-      </button>
-    );
-    const login = option(<UserRound />, "管理员登录", () => open({ type: "login" }));
-    const addBook = option(<Plus />, "添加书签", () => add(c?.id ? c : selected));
-    const newCategory = option(<FolderPlus />, "新建分类", () => manage({ type: "category" }));
-    const categoriesSort = option(<ArrowUpDown />, "分类排序", () => manage({ type: "sort" }));
-    const sortGroup = option(<ArrowUpDown />, c?.id === 0 ? "置顶排序" : "书签排序", () =>
+    const option = (
+      action: string,
+      icon: React.ReactNode,
+      label: string,
+      run: () => void,
+      active?: boolean,
+    ): MenuItem => ({ action, icon, label, run, active, danger: action === "delete" });
+    const login = option("login", <UserRound />, "管理员登录", () => open({ type: "login" }));
+    const addBook = option("add-bookmark", <Plus />, "添加书签", () => add(c?.id ? c : selected));
+    const newCategory = option("add-category", <FolderPlus />, "新建分类", () => manage({ type: "category" }));
+    const categoriesSort = option("sort-categories", <ArrowUpDown />, "分类排序", () => manage({ type: "sort" }));
+    const sortGroup = option("sort-bookmarks", <ArrowUpDown />, c?.id === 0 ? "置顶排序" : "书签排序", () =>
       manage({ type: "sort", cat: c }),
     );
-    const settings = option(<Settings2 />, "外观设置", () => open({ type: "settings" }));
+    const settings = option("settings", <Settings2 />, "外观设置", () => open({ type: "settings" }));
     if (m.kind === "categories") {
       const groups = bookmarks.some((b) => b.pin !== null) ? [pinned, ...categories] : categories;
-      return (
-        <>
-          <small>分类快速跳转</small>
-          {groups.map((group) => (
-            <button type="button" key={group.id} role="menuitem" onClick={() => jump(group)}>
-              {group.id === 0 ? <Pin /> : <SymbolIcon symbol={group.symbol} />}
-              <span className="truncate">{group.name}</span>
-              <small>
-                {bookmarks.filter((b) => (group.id === 0 ? b.pin !== null : b.category === group.id)).length}
-              </small>
-            </button>
-          ))}
-          {!groups.length && (admin ? newCategory : login)}
-        </>
-      );
+      if (!groups.length) return [admin ? newCategory : login];
+      return groups.map((group) => ({
+        ...option("jump", group.id === 0 ? <Pin /> : <SymbolIcon symbol={group.symbol} />, group.name, () => jump(group)),
+        count: bookmarks.filter((b) => group.id === 0 ? b.pin !== null : b.category === group.id).length,
+      }));
     }
-    if (m.kind === "sort")
-      return (
-        <>
-          {Object.entries(sorts).map(([key, label]) =>
-            option(sort === key ? <Check /> : <span className="spacer" />, label, () => setSort(key)),
-          )}
-          {admin && (
-            <>
-              <hr />
-              {categoriesSort}
-              {bookmarks.some((b) => b.pin !== null) &&
-                option(<Pin />, "置顶排序", () => open({ type: "sort", cat: pinned }))}
-            </>
-          )}
-        </>
+    if (m.kind === "sort") {
+      const choices: (MenuItem | null)[] = Object.entries(sorts).map(([key, label]) =>
+        option(
+          "sort-" + key,
+          sort === key ? <Check /> : <span className="spacer" />,
+          label,
+          () => setSort(key),
+          sort === key,
+        ),
       );
-    if (m.kind === "add")
-      return (
-        <>
-          {addBook}
-          {newCategory}
-        </>
-      );
+      if (admin) {
+        choices.push(null, categoriesSort);
+        if (bookmarks.some((b) => b.pin !== null))
+          choices.push(option("sort-pinned", <Pin />, "置顶排序", () => open({ type: "sort", cat: pinned })));
+      }
+      return choices;
+    }
+    if (m.kind === "add") return [addBook, newCategory];
     if (b && c) {
       const ordered = groupItems(c);
-      return (
-        <>
-          <small className="truncate">{b.name}</small>
-          {option(<ExternalLink />, b.url ? "新标签页打开" : "输入密码打开", () =>
-            b.url ? window.open(b.url, "_blank", "noopener,noreferrer") : open({ type: "unlock", book: b }),
-          )}
-          {b.url &&
-            option(<Copy />, "复制链接", async () => {
-              try {
-                await navigator.clipboard.writeText(b.url!);
-                setNotice("已复制链接");
-              } catch {
-                open({ type: "copy", book: b });
-              }
-            })}
-          <hr />
-          {admin ? (
-            <>
-              {option(b.pin === null ? <Pin /> : <PinOff />, b.pin === null ? "置顶到首页" : "取消置顶", () =>
-                send("pin", { id: b.id }),
-              )}
-              {ordered[0]?.id !== b.id &&
-                option(<ArrowUpToLine />, "移到本组首位", () =>
-                  reorder(c, [b.id, ...ordered.filter((x) => x.id !== b.id).map((x) => x.id)]),
-                )}
-              {sortGroup}
-              {option(<Star />, b.starred ? "取消星标" : "添加星标", () => send("star", { id: b.id }))}
-              <hr />
-              {option(<Pencil />, "编辑书签", () =>
-                open({ type: b.url ? "bookmark" : "unlock", book: b, edit: true }),
-              )}
-              {option(<Trash2 />, "删除书签", () => open({ type: "deleteBookmark", book: b }), true)}
-            </>
-          ) : (
-            login
-          )}
-        </>
-      );
+      const items: (MenuItem | null)[] = [
+        option("open", <ExternalLink />, b.url ? "新标签页打开" : "输入密码打开", () =>
+          b.url ? window.open(b.url, "_blank", "noopener,noreferrer") : open({ type: "unlock", book: b }),
+        ),
+      ];
+      if (b.url) {
+        items.push(option("copy", <Copy />, "复制链接", async () => {
+          try {
+            await navigator.clipboard.writeText(b.url!);
+            setNotice("已复制链接");
+          } catch {
+            open({ type: "copy", book: b });
+          }
+        }));
+      }
+      if (!admin) return [...items, null, login];
+      items.push(null, option(
+        "pin",
+        b.pin === null ? <Pin /> : <PinOff />,
+        b.pin === null ? "置顶到首页" : "取消置顶",
+        () => send("pin", { id: b.id }),
+        b.pin !== null,
+      ));
+      if (ordered[0]?.id !== b.id)
+        items.push(option("move-first", <ArrowUpToLine />, "移到本组首位", () =>
+          reorder(c, [b.id, ...ordered.filter((x) => x.id !== b.id).map((x) => x.id)]),
+        ));
+      return [
+        ...items,
+        sortGroup,
+        option("star", <Star />, b.starred ? "取消星标" : "添加星标", () => send("star", { id: b.id }), !!b.starred),
+        null,
+        option("edit", <Pencil />, "编辑书签", () =>
+          open({ type: b.url ? "bookmark" : "unlock", book: b, edit: true }),
+        ),
+        option("delete", <Trash2 />, "删除书签", () => open({ type: "deleteBookmark", book: b })),
+      ];
     }
-    if (c)
-      return (
-        <>
-          <small className="truncate">{c.name}</small>
-          {option(<ChevronDown />, collapsed.includes(c.id) ? "展开分组" : "折叠分组", () => toggle(c))}
-          {admin ? (
-            <>
-              {sortGroup}
-              {c.id !== 0 && (
-                <>
-                  {addBook}
-                  {categoriesSort}
-                  <hr />
-                  {option(<Pencil />, "编辑分类", () => open({ type: "category", cat: c }))}
-                  {option(<Trash2 />, "删除分类", () => open({ type: "deleteCategory", cat: c }), true)}
-                </>
-              )}
-            </>
-          ) : (
-            login
-          )}
-        </>
-      );
-    return (
-      <>
-        {addBook}
-        {newCategory}
-        {admin && categoriesSort}
-        <hr />
-        {settings}
-        {admin && option(<Globe />, "站点设置", () => open({ type: "site" }))}
-        {option(prefs.dark ? <Sun /> : <Moon />, prefs.dark ? "浅色模式" : "深色模式", () =>
-          customize({ dark: !prefs.dark }),
-        )}
-        {!admin && login}
-      </>
-    );
+    if (c) {
+      const fold = option("toggle-category", <ChevronDown />, collapsed.includes(c.id) ? "展开分组" : "折叠分组", () => toggle(c));
+      if (!admin) return [fold, login];
+      if (c.id === 0) return [fold, sortGroup];
+      return [
+        fold, sortGroup, addBook, categoriesSort, null,
+        option("edit", <Pencil />, "编辑分类", () => open({ type: "category", cat: c })),
+        option("delete", <Trash2 />, "删除分类", () => open({ type: "deleteCategory", cat: c })),
+      ];
+    }
+    const mode = option("toggle-dark", prefs.dark ? <Sun /> : <Moon />, prefs.dark ? "浅色模式" : "深色模式",
+      () => customize({ dark: !prefs.dark }), prefs.dark);
+    if (!admin) return [addBook, newCategory, null, settings, mode, login];
+    const siteSettings = option("site", <Globe />, "站点设置", () => open({ type: "site" }));
+    return [addBook, newCategory, categoriesSort, null, settings, siteSettings, mode];
   }
   function toggle(c: Category) {
     setQuery("");
     setCollapsed(collapsed.includes(c.id) ? collapsed.filter((id) => id !== c.id) : [...collapsed, c.id]);
-  }
-  function dockButton(
-    icon: React.ReactNode,
-    label: string,
-    run: (e: React.MouseEvent) => void,
-    active = false,
-  ) {
-    return (
-      <button aria-label={label} data-label={label} className={active ? "selected" : ""} onClick={run}>
-        {icon}
-      </button>
-    );
   }
   const groups = [pinned, ...categories].flatMap((c) => {
     const isPinned = c.id === 0;
@@ -642,13 +611,24 @@ export default function Navigation({ initial }: { initial: Board }) {
     const draggable = admin && !pending && items.length > 1 && (sort === "default" || isPinned);
     return [{ cat: c, items, hidden, draggable }];
   });
-  function themeAction(name: string, e: React.MouseEvent) {
+  function runAction(name: string, e: React.MouseEvent) {
     switch (name) {
       case "all":
       case "starred":
         choose(name);
         top();
         break;
+      case "search":
+        search.current?.focus();
+        search.current?.select();
+        break;
+      case "toggle-dark":
+        customize({ dark: !prefs.dark });
+        break;
+      case "layout":
+        customize({ layout: prefs.layout === "grid" ? "list" : "grid" });
+        break;
+      case "add":
       case "sort":
       case "categories":
         showMenu(e, { kind: name });
@@ -667,6 +647,30 @@ export default function Navigation({ initial }: { initial: Board }) {
         break;
     }
   }
+  const actions = {
+    run: runAction, filter, sort, admin, dark: prefs.dark, menu: menu?.kind,
+    sortLabel: sorts[sort as keyof typeof sorts],
+  };
+  const controls = (render?: RenderComponent) => (
+    <>
+      {(!theme || theme.dock) && (
+        <Dock
+          actions={actions}
+          layout={theme ? undefined : prefs.layout}
+          dockClass={inFrame ? theme.dockClass : undefined}
+          content={render?.("dock")}
+        />
+      )}
+      {notice && (
+        <div className={inFrame ? "ls-toast" : "toast"} role="status">
+          {render?.("toast", { message: notice }) ?? <><Check size={15} />{notice}</>}
+        </div>
+      )}
+      {menu && (
+        <ContextMenu menu={menu} items={menuItems(menu)} close={closeMenu} themed={inFrame} render={render} />
+      )}
+    </>
+  );
   const views = () =>
     Object.entries(templates).map(([key, label]) => {
       const Icon = key === "grid" ? LayoutGrid : List;
@@ -690,7 +694,9 @@ export default function Navigation({ initial }: { initial: Board }) {
         "app" + (theme ? " minimal themed" : prefs.classic ? (sidebar ? " toggled" : "") : " minimal")
       }
       data-dark={prefs.dark}
-      style={{ "--accent": prefs.accent } as React.CSSProperties}
+      data-chrome={theme?.pixelChrome ? "pixel" : undefined}
+      data-tokens={variables ? "true" : undefined}
+      style={{ "--accent": prefs.accent, ...variables } as React.CSSProperties}
     >
       <title>{site.title || site.name + " · 我的书签"}</title>
       <meta name="description" content={site.description} />
@@ -705,12 +711,14 @@ export default function Navigation({ initial }: { initial: Board }) {
             admin={admin}
             dark={prefs.dark}
             accent={prefs.accent}
+            variables={variables}
             descriptions={prefs.descriptions}
             search={search}
             query={query}
             setQuery={setQuery}
-            action={themeAction}
-            closeMenu={closeMenu}
+            actions={actions}
+            controls={inFrame ? controls : null}
+            preview={themes.preview}
             menu={(e, cat, book) => showMenu(e, { cat, book })}
             toggle={toggle}
             reorder={reorder}
@@ -722,15 +730,15 @@ export default function Navigation({ initial }: { initial: Board }) {
             }
           />
           {themes.preview ? (
-            <div className="previewBar">
+            <PreviewBar>
               <strong className="truncate">{theme.name}</strong>
-              <button onClick={themes.cancel}>取消预览</button>
-              <button className="primary" onClick={() => themes.apply()}>
-                应用主题
+              <button disabled={themes.busy} onClick={themes.cancel}>取消预览</button>
+              <button className="primary" disabled={themes.busy} onClick={() => themes.apply()}>
+                {themes.busy ? "正在保存…" : "应用主题"}
               </button>
               {themes.issue && <p role="alert">{themes.issue}</p>}
-            </div>
-          ) : (
+            </PreviewBar>
+          ) : !theme.dock ? (
             <button
               className="themeExit"
               aria-label="系统外观设置"
@@ -739,7 +747,7 @@ export default function Navigation({ initial }: { initial: Board }) {
             >
               <Settings2 size={18} />
             </button>
-          )}
+          ) : null}
           {!modal && error && (
             <p className="toast" role="alert">
               {error}
@@ -940,85 +948,7 @@ export default function Navigation({ initial }: { initial: Board }) {
           </main>
         </>
       )}
-      {(!theme || theme.dock) && (
-        <div className="dock" role="navigation" aria-label="浮动导航">
-          {dockButton(
-            <BookmarkIcon />,
-            "全部书签",
-            () => {
-              choose("all");
-              top();
-            },
-            filter === "all",
-          )}
-          {dockButton(
-            <Star />,
-            "星标书签",
-            () => {
-              choose("starred");
-              top();
-            },
-            filter === "starred",
-          )}
-          <button
-            aria-label="分类快速跳转"
-            data-label="分类快速跳转"
-            aria-haspopup="menu"
-            aria-expanded={menu?.kind === "categories"}
-            onClick={(e) => showMenu(e, { kind: "categories" })}
-          >
-            <Folders />
-          </button>
-          {dockButton(<Search />, "搜索书签", () => {
-            search.current?.focus();
-            search.current?.select();
-          })}
-          <span />
-          {dockButton(
-            <ArrowUpDown />,
-            "排序 · " + sorts[sort as keyof typeof sorts],
-            (e) => showMenu(e, { kind: "sort" }),
-            sort !== "default",
-          )}
-          <button
-            className="create"
-            aria-label="新建"
-            aria-haspopup="menu"
-            data-label="新建书签或分类"
-            onClick={(e) => showMenu(e, { kind: "add" })}
-          >
-            <Plus />
-          </button>
-          {!theme &&
-            dockButton(
-              prefs.layout === "grid" ? <List /> : <LayoutGrid />,
-              prefs.layout === "grid" ? "紧凑列表" : "卡片布局",
-              () => customize({ layout: prefs.layout === "grid" ? "list" : "grid" }),
-            )}
-          <span />
-          {dockButton(prefs.dark ? <Sun /> : <Moon />, "切换明暗模式", () =>
-            customize({ dark: !prefs.dark }),
-          )}
-          {dockButton(<Settings2 />, "外观设置", () => open({ type: "settings" }))}
-          {dockButton(
-            admin ? <LogOut /> : <UserRound />,
-            admin ? "退出登录" : "管理员登录",
-            () => open({ type: admin ? "logout" : "login" }),
-            admin,
-          )}
-        </div>
-      )}
-      {notice && (
-        <div className="toast" role="status">
-          <Check size={15} />
-          {notice}
-        </div>
-      )}
-      {menu && (
-        <ContextMenu menu={menu} close={closeMenu}>
-          {menuItems(menu)}
-        </ContextMenu>
-      )}
+      {!inFrame && controls()}
       <dialog
         ref={dialog}
         aria-labelledby="modalTitle"
@@ -1153,7 +1083,12 @@ export default function Navigation({ initial }: { initial: Board }) {
                     <div className="switch wide">{views()}</div>
                   </>
                 )}
-                <label>主题色</label>
+                <label>
+                  主题色
+                  {(theme?.tokens?.accent || (prefs.dark && theme?.tokens?.dark?.accent)) && (
+                    <small>当前主题为系统控件指定了强调色。下方选择仍会保存。</small>
+                  )}
+                </label>
                 <div className="swatches">
                   {accents.map((color, i) => (
                     <button

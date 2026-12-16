@@ -1,18 +1,38 @@
-# MarkDock 主题规范 v1
+# MarkDock 主题规范 v2
 
 主题可以重新组织首页，使用本地 Tailwind CSS 4 工具类和自定义 CSS。请从 [像素背包源码](../themes/pixel/) 或 [示例 ZIP](../public/themes/pixel.zip) 开始。外观设置支持预览、取消和应用。使用自己的导航时也会保留右上角的系统设置入口。访问 `/?safe=1` 可恢复 Linear，随后回到 `/`。
 
 ## 交给 AI 的提示词
 
-> 请根据随附的 MarkDock 主题规范 v1 制作一套原创导航主题。使用 HTML 片段、下文给出的 ls 组件和 Tailwind 4 常规类，补充本地 CSS。兼顾窄屏、键盘、长标题和密码书签。保留搜索、分类、右键菜单、排序手柄和设置入口。禁止 JavaScript、事件属性、外部请求和 CDN。输出 theme.json、index.html 和 style.css，并将这些文件直接放在 ZIP 根目录。风格要求由我另行提供。
+> 请根据随附的 MarkDock 主题规范 v2 制作一套原创导航主题。使用 HTML 片段、下文给出的 ls 组件和 Tailwind 4 常规类，补充本地 CSS。使用组件样式 API 统一导航、右键菜单、排序和消息提示的外观。兼顾窄屏、键盘、长标题和密码书签。保留搜索、分类、右键菜单、排序手柄和设置入口。禁止 JavaScript、事件属性、外部请求和 CDN。输出 theme.json、index.html 和 style.css，并将这些文件直接放在 ZIP 根目录。风格要求由我另行提供。
+
+> 按需使用下文的动态主题 API。在文本中放置时间占位符，在 CSS 中读取 .ls-page 的数据属性和变量。为动态装饰保留静态回退，尊重减少动态效果偏好。
+
+> 若需要重新排列导航按钮、菜单项内部元素或提示内容，请在 components/ 下只提供需要替换的 HTML 模板。菜单项使用 ls-menu-items 循环，保留系统提供的操作名称和设置入口。请勿自行添加管理操作或编写登录弹窗。
+
+> 在 theme.json 中用 tokens 设置系统弹窗、表单和主题组件共用的配色、圆角、边框与阴影。用 tokens.dark 补充深色模式差异。颜色写成六位十六进制值，长度使用整数 px。请检查正文、删除提示和焦点在两种模式下都能看清。
+
+> 使用图片、静态 SVG、视频或音频时，把素材一并打包到 assets/，所有路径以 ZIP 根目录为准。视频壁纸请提供封面并静音。不要使用远程地址、手写 data URL 或在循环内重复创建播放器。
 
 ## 最小主题
 
 **theme.json** 使用 UTF-8 编码。名称不超过 40 个字符。
 
 ```json
-{ "apiVersion": 1, "name": "青瓷" }
+{ "apiVersion": 2, "name": "青瓷" }
 ```
+
+可选的 `startup.background` 用于刷新时的首屏背景。建议与主题的页面底色一致，使用六位十六进制颜色。
+
+```json
+{
+  "apiVersion": 2,
+  "name": "青瓷",
+  "startup": { "background": "#eef6f3" }
+}
+```
+
+点击「应用主题」后，浏览器会单独保存启动色。下次访问时，启动色会一直显示到主题内容和动态样式挂载完成。省略或填写无效颜色时，使用当前明暗模式对应的默认底色。预览和取消不会改动已保存的启动色。
 
 **index.html** 只写片段。所有 ls 标签必须有闭合标签。
 
@@ -47,9 +67,80 @@ body { background: #eef6f3; color: #21433c }
 .ls-page[data-dark="true"] .card { background: #243733 }
 ```
 
+## 全局设计变量
+
+v2 主题可以在 `theme.json` 中加入 `tokens`。只想改圆角时写 `"tokens": { "radius": "12px" }` 即可。下例可以直接替换最小主题的 `theme.json`。
+
+```json
+{
+  "apiVersion": 2,
+  "name": "青瓷",
+  "startup": { "background": "#eef6f3" },
+  "tokens": {
+    "background": "#eef6f3",
+    "surface": "#ffffff",
+    "text": "#21433c",
+    "muted": "#496b60",
+    "accent": "#116957",
+    "danger": "#ae2842",
+    "border": "#aac9be",
+    "radius": "18px",
+    "controlRadius": "8px",
+    "borderWidth": "1px",
+    "blur": "6px",
+    "shadow": "medium",
+    "dark": {
+      "background": "#13201e",
+      "surface": "#203630",
+      "text": "#edf9f3",
+      "muted": "#bdd7cc",
+      "accent": "#7edac1",
+      "danger": "#ffaaba",
+      "border": "#57796e"
+    }
+  }
+}
+```
+
+预览时立即生效。取消预览会恢复先前主题，应用后刷新仍然有效。打开「外观设置 → 深色模式」时，`tokens.dark` 会覆盖同名基础值，其余值继续沿用。可以只配置 `dark`。v1 忽略 `tokens`，v2 未声明变量或当前模式下没有有效字段时保留原有样式。
+
+| 字段 | 用途 | 允许的值 |
+| --- | --- | --- |
+| `surface` | 弹窗、菜单、导航、提示和预览条的底色 | `#RRGGBB` |
+| `background` | 输入框、下拉框、排序行和次级面板的底色，未指定 surface 时也用作面板底色 | `#RRGGBB` |
+| `text`、`muted` | 正文和次要文字、占位符 | `#RRGGBB` |
+| `accent` | 主按钮、标题、焦点、选中项。省略时使用个人主题色 | `#RRGGBB` |
+| `danger` | 删除、错误和危险操作 | `#RRGGBB` |
+| `border`、`borderWidth` | 边框颜色和宽度 | `#RRGGBB`、`1px` 至 `3px` |
+| `radius` | 面板圆角 | `0px` 至 `32px` |
+| `controlRadius` | 按钮、表单控件和菜单项圆角。省略时取已指定面板圆角的一半，四舍五入 | `0px` 至 `20px` |
+| `blur` | 系统弹窗背后的模糊程度 | `0px` 至 `20px` |
+| `shadow` | 面板阴影预设，像素背包采用硬边阴影 | `none`、`small`、`medium`、`large`、`hard` |
+
+所有长度写成带 `px` 的整数字符串。变量不接受 CSS 函数、透明色、URL、额外字段或多层 `dark`。导入报错时可按字段路径定位，例如 `tokens.dark.radius`。启动底色仍单独由 `startup.background` 指定。
+
+**系统界面。** 变量应用于书签和分类编辑、排序、站点与外观设置、登录退出、密码解锁、复制链接、删除确认、错误提示、预览条及独立设置入口。系统保留布局、表单、文案、操作权限和焦点管理。主页面不加载主题 HTML、CSS、字体或图片。系统按面板底色为原生控件选择明暗模式，检查正文、次要文字、强调文字和危险提示与面板的对比度。低于 4.5∶1 时会换用可读颜色，主按钮自动选择黑色或白色文字。输入底色或边框难以辨认时也会回退。
+
+**主题页面。** 默认导航、菜单和成功提示会读取相同变量。在 `style.css` 中可用 `--ls-background`、`--ls-surface`、`--ls-text`、`--ls-muted`、`--ls-accent`、`--ls-danger`、`--ls-border`、`--ls-border-width`、`--ls-radius`、`--ls-control-radius` 和 `--ls-shadow`。其中 `--ls-accent` 是适合在面板上显示的强调文字色，`--accent` 仍是用户选择的个人主题色。主题自己的 CSS 可以在 iframe 内覆盖这些默认值，不影响系统弹窗。
+
+```css
+.ls-page[data-tokens] {
+  min-height: 100dvh;
+  background: var(--ls-background);
+  color: var(--ls-text);
+}
+.ls-page[data-tokens] .card {
+  background: var(--ls-surface);
+  border: var(--ls-border-width) solid var(--ls-border);
+  border-radius: var(--ls-control-radius);
+}
+```
+
 ## 导航选择
 
-包含 `<ls-dock></ls-dock>` 会启用固定在主页面底部的系统导航栏，主题 CSS 无法修改它。完全自定义导航时，去掉该标签，并在循环及条件外放置 `settings` 操作。示例导航如下。
+保留一个 `<ls-dock></ls-dock>` 即可启用系统导航。它默认固定在底部，包含外观设置。v2 将导航挂在主题根元素 `.ls-page` 下，标签的位置不影响挂载点。写成 `<ls-dock class="tools"></ls-dock>` 可给导航增加 `tools` 类。无需重复创建菜单或编写点击逻辑。
+
+完全自定义导航时，去掉该标签，并在循环及条件外放置 `settings` 操作。示例导航如下。
 
 ```html
 <nav class="flex flex-wrap gap-4">
@@ -64,7 +155,129 @@ body { background: #eef6f3; color: #21433c }
 </nav>
 ```
 
-以上八个操作是完整的白名单。操作标签只接受纯文本，不能放在分组内。账户按钮根据登录状态打开登录或退出对话框。新增操作始终受系统权限控制。
+上面八个操作在 v1 和 v2 中均可用。v2 还支持 `search` 聚焦搜索框、`toggle-dark` 切换明暗模式、`add` 弹出新建菜单。`index.html` 中的操作标签只接受纯文本，不能放在分组内。账户按钮根据登录状态打开登录或退出对话框。新增操作始终受系统权限控制。
+
+## 组件 HTML 模板
+
+在 v2 主题的 ZIP 根目录添加 `components/`，只放需要改动的文件。每个文件是一个 HTML 片段。省略文件就沿用该组件的默认结构，已有 CSS 仍然生效。示例见[像素背包的六个模板](../themes/pixel/components/)。
+
+| 可选文件 | 替换范围 |
+| --- | --- |
+| `components/dock.html` | `.ls-dock` 内部的按钮排列、分组、图标和文字 |
+| `components/context-menu.html` | 页面、分类和书签右键菜单，也用于「···」按钮 |
+| `components/category-menu.html` | 分类快速跳转菜单 |
+| `components/sort-menu.html` | 排序菜单 |
+| `components/add-menu.html` | 新建菜单 |
+| `components/toast.html` | `.ls-toast` 内部的成功提示 |
+
+模板与首页共用 `style.css`、Tailwind 类、站点名称和描述、时间占位符以及明暗模式等动态属性。组件内可用 `<ls-if name="admin">` 和 `<ls-if name="dark">`。所有插值只输出文本。系统负责外层容器、定位、焦点、键盘交互和操作权限。
+
+### 导航模板
+
+使用 `dock.html` 时，在 `index.html` 中保留一个 `<ls-dock></ls-dock>`。下例将操作分成两组。模板需提供一个不受条件限制的 `settings` 操作。没有列出的按钮不会自动补上。
+
+```html
+<div class="flex gap-1">
+  <ls-action name="all"><ls-icon name="home"></ls-icon></ls-action>
+  <ls-action name="starred"><ls-icon name="star"></ls-icon></ls-action>
+  <ls-action name="categories"></ls-action>
+</div>
+<span class="ls-dock-divider"></span>
+<div class="flex gap-1">
+  <ls-action name="search"></ls-action>
+  <ls-action name="sort"></ls-action>
+  <ls-action name="toggle-dark"></ls-action>
+  <ls-action name="settings"><ls-icon></ls-icon></ls-action>
+</div>
+```
+
+- `ls-action` 会生成带有系统事件和可访问名称的按钮。留空时显示对应图标，也可放入普通元素、`{{ action.label }}`、`ls-icon` 和 `ls-if`。按钮不能嵌套。显示较长文字时请给按钮设置合适的宽度。
+- `ls-icon` 在按钮内可省略名称，自动跟随操作和登录、明暗状态。显式名称可以是任一导航操作名或 `home`、`star`、`check`。图标标签内部留空。
+- 在操作内用 `<ls-if name="active">✓</ls-if>` 表示选中状态。需要时可使用 `data-active` 或 `aria-expanded` 设计样式。
+
+### 菜单模板
+
+四种菜单文件共用下列语法。每个文件必须有且仅有一个位于条件外的 `ls-menu-items`，内部必须保留不受条件限制的 `{{ item.label }}`。系统按当前权限生成按钮和分隔线。模板只能布置每个按钮的内容，不能添加、删除或重排操作。
+
+```html
+<header class="ls-menu-title">{{ menu.title }}</header>
+<ls-menu-items class="gap-3">
+  <ls-menu-icon></ls-menu-icon>
+  <span class="ls-menu-label">{{ item.label }}</span>
+  <ls-if name="has-count" class="ls-menu-count">{{ item.count }}</ls-if>
+  <ls-if name="active" class="ml-auto">✓</ls-if>
+  <ls-if name="danger" class="ml-auto">!</ls-if>
+</ls-menu-items>
+```
+
+`{{ menu.title }}` 显示书签名、分类名或当前菜单标题。`ls-menu-items` 的类名会加到每个 `.ls-menu-item` 按钮上。`ls-menu-icon` 显示系统提供的图标。`item.count` 仅在分类跳转项中提供，计数为零时 `has-count` 依然成立。`active` 对应当前排序、星标、置顶或深色模式，`danger` 标记删除操作。
+
+### 成功提示模板
+
+`toast.html` 必须在条件外保留 `{{ toast.message }}`。提示的显示时长由系统控制。错误信息和确认弹窗仍在主页面中显示。
+
+```html
+<div class="flex items-center gap-2">
+  <ls-icon name="check"></ls-icon>
+  <strong>{{ toast.message }}</strong>
+</div>
+```
+
+## 组件样式 API
+
+在 v2 的 `style.css` 中使用下表的选择器。默认样式位于 `@layer markdock`，普通 CSS 可以直接覆盖。菜单和提示在没有 `ls-dock` 时依然可用。模板中的 `ls-*` 标签与渲染后的 CSS 类名用途不同，请勿手写菜单节点。
+
+| 选择器 | 用途 |
+| --- | --- |
+| `.ls-dock`、`.ls-dock-item`、`.ls-dock-divider` | 导航容器、按钮和分隔线 |
+| `.ls-dock-icon`、`.ls-dock-label` | 图标和默认隐藏的文字。悬浮提示由按钮的 `::before` 显示 |
+| `.ls-action` | 自定义 `ls-action` 按钮 |
+| `.ls-context-menu` | 菜单容器，`data-target` 可为 `page`、`category`、`bookmark`、`categories`、`sort`、`add` |
+| `.ls-menu-title`、`.ls-menu-divider` | 菜单标题和分隔线 |
+| `.ls-menu-item`、`.ls-menu-icon`、`.ls-menu-label`、`.ls-menu-count` | 菜单按钮、图标、文字和分类计数 |
+| `.ls-toast` | 复制、置顶、保存等操作的成功提示 |
+
+导航和自定义操作按钮的 `data-action` 对应操作名。`data-active="true"` 表示当前筛选、非默认排序、深色模式或已登录，`aria-expanded="true"` 表示相应菜单已打开。`.ls-page` 提供 `data-admin`、`data-preview` 和 `data-dark`，取值为 `true` 或 `false`。
+
+| 菜单类型 | 可出现的 `data-action` |
+| --- | --- |
+| 页面 | `add-bookmark`、`add-category`、`sort-categories`、`settings`、`site`、`toggle-dark`、`login` |
+| 分类 | `toggle-category`、`sort-bookmarks`、`add-bookmark`、`sort-categories`、`edit`、`delete`、`login` |
+| 书签 | `open`、`copy`、`pin`、`move-first`、`sort-bookmarks`、`star`、`edit`、`delete`、`login` |
+| 分类跳转、排序、新建 | `jump`、`sort-default`、`sort-name`、`sort-latest`、`sort-categories`、`sort-pinned`、`add-bookmark`、`add-category`、`login` |
+
+菜单操作由系统根据权限和目标生成。删除项带有 `data-danger="true"`，排序选项、置顶和星标提供 `data-active`。以下样式可直接加到最小主题中。
+
+```css
+.ls-page {
+  --ls-surface: #eef6f3;
+  --ls-text: #21433c;
+  --ls-border: #b7d9ce;
+  --ls-accent: #116957;
+  --ls-danger: #ae2842;
+  --ls-radius: 16px;
+  --ls-shadow: 0 10px 30px #0b302329;
+}
+.ls-page[data-dark="true"] {
+  --ls-surface: #13201e;
+  --ls-text: #edf9f3;
+  --ls-accent: #7edac1;
+  --ls-danger: #ffaaba;
+}
+.ls-dock { border-radius: 28px }
+.ls-dock-item[data-active="true"] { box-shadow: inset 0 -3px var(--ls-accent) }
+.ls-dock-item[data-action="add"] { background: var(--ls-accent); color: var(--ls-surface) }
+.ls-context-menu[data-target="bookmark"] { width: 240px }
+.ls-menu-item[data-danger="true"] { font-weight: bold }
+.ls-menu-item:focus-visible { outline: 2px solid var(--ls-accent); outline-offset: -2px }
+[data-period="night"] .ls-toast { border-color: #8495ff }
+```
+
+请保留菜单的固定定位、可滚动高度和键盘焦点样式。系统根据触发位置、菜单大小和视口设置 `left`、`top`。避免给 `.ls-page` 添加会改变固定定位参照的 `transform`。导航移到顶部时，记得给页面留出空间。预览条的上下箭头可以切换位置。
+
+预览条、独立设置入口、错误提示以及登录、解锁、设置和删除确认等弹窗仍由主页面渲染，主题 CSS 不会进入主页面。
+
+**v1 兼容性**　保留 `"apiVersion": 1` 时，系统导航和菜单继续在主页面显示，仍可用 `"chrome": "pixel"`。升级到 v2 后该预设不再生效。请检查原有的全局按钮样式，并参考[像素背包的 CSS](../themes/pixel/style.css)适配组件。
 
 ## 数据和布局
 
@@ -79,13 +292,182 @@ body { background: #eef6f3; color: #21433c }
 
 `{{ site.name }}` 和 `{{ site.description }}` 分别读取管理员在「站点设置」中保存的名称和描述。占位符只输出文本，不支持表达式或属性插值。请让 .ls-menu、.ls-group-menu 和 .grip 保持可见可用。不要在主题中放置登录或密码输入框。密码书签解锁前不会提供真实描述或图标。
 
+## 动态主题 API
+
+v1 和 v2 都可直接在 `index.html` 和 `style.css` 中引用。预览和应用时都会更新。时间来自访问者的本地时钟，时段按固定钟点划分，季节按北半球月份划分，不读取地理位置，也不计算实际日出日落。
+
+### 文本占位符
+
+放在普通元素的文本中，可以和站点名、书签字段混用。不要写到属性、样式或 `ls-action` 的按钮文字中。月、日、时、分、秒都会补足两位。
+
+| 占位符 | 示例或含义 |
+| --- | --- |
+| `{{ time }}`、`{{ time.seconds }}`、`{{ time12 }}` | `14:05`、`14:05:09`、`02:05 PM` |
+| `{{ hour }}`、`{{ hour12 }}`、`{{ minute }}`、`{{ second }}`、`{{ ampm }}` | `14`、`02`、`05`、`09`、`PM` |
+| `{{ date }}`、`{{ weekday }}` | `2026-12-16`、`星期三` |
+| `{{ year }}`、`{{ month }}`、`{{ day }}` | `2026`、`12`、`16` |
+| `{{ period }}`、`{{ season }}` | 与下表中的时段、季节英文值相同 |
+| `{{ greeting }}` | 早上好、下午好、晚上好、夜深了 |
+
+### CSS 数据属性
+
+系统将属性挂在模板外层的 `.ls-page`。在样式中写 `.ls-page[data-period="night"] .sky` 即可，无需在 HTML 里声明。要改变整页背景，给 `.ls-page` 设置 `min-height: 100dvh` 和背景色。数值属性使用十进制整数，不补零。
+
+| 属性 | 可选值或范围 |
+| --- | --- |
+| `data-period` | `morning` 06:00–11:59，`afternoon` 12:00–17:59，`evening` 18:00–21:59，`night` 22:00–次日 05:59 |
+| `data-season` | `spring` 3–5 月、`summer` 6–8 月、`autumn` 9–11 月、`winter` 12–次年 2 月 |
+| `data-ampm` | `AM` 或 `PM` |
+| `data-month`、`data-day`、`data-weekday` | 1–12、1–31、1（周一）至 7（周日） |
+| `data-weekend` | 周六、周日为 `true`，其余为 `false` |
+| `data-hour`、`data-minute`、`data-second` | 0–23、0–59、0–59 |
+| `data-pointer-inside` | 主指针进入或操作主题时为 `true`，初始、离开或取消时为 `false` |
+| `data-orientation` | 视口宽度大于高度为 `landscape`，否则为 `portrait` |
+| `data-scrolled` | 页面向下滚动后为 `true`，顶部为 `false` |
+
+### CSS 数值变量
+
+以下变量从 `.ls-page` 向内继承，均为无单位数字。使用 `var(--变量名, 回退值)` 读取。像素值需乘以 `1px`，比例可乘以 `100%`。现有 `--accent` 和 `data-dark` 仍可使用。
+
+| 变量 | 范围及单位 |
+| --- | --- |
+| `--year`、`--month`、`--day`、`--weekday` | 年、月、日、星期（周一为 1） |
+| `--day-of-year`、`--days-in-month`、`--days-in-year` | 年内第几天（从 1 开始）、当月天数、当年天数，含闰日 |
+| `--hour`、`--hour12`、`--minute`、`--second` | 0–23、1–12、0–59、0–59 |
+| `--minute-progress`、`--hour-progress`、`--day-progress` | 当前分钟、小时、一天已过的比例。正午的 `--day-progress` 为 0.5 |
+| `--week-progress`、`--month-progress`、`--year-progress` | 从周一、月初、年初的本地零点开始计算的比例 |
+| `--viewport-width`、`--viewport-height` | 主题 iframe 的视口宽高，单位为 CSS 像素 |
+| `--mouse-x`、`--mouse-y` | 主指针相对视口的横纵坐标，左上角为 0、0，右下角为 1、1 |
+| `--mouse-x-px`、`--mouse-y-px` | 同一位置的视口像素坐标，不含页面滚动距离 |
+| `--scroll-y`、`--scroll-max` | 页面当前和最大纵向滚动距离，单位为 CSS 像素 |
+| `--scroll-progress` | 页面从顶部到最底部为 0–1，无滚动空间时为 0。独立滚动容器不计入 |
+
+时间进度从 0 开始，小于 1，到达下一周期归零。按本地钟面计算，调整系统时间或进入夏令时会跟着跳变。使用秒或任一时间进度时每秒更新，其余时间字段按分钟更新。标签页隐藏时暂停时钟，重新可见时立即校时。
+
+系统按 CSS 中的 `var(--...)` 和 `[data-...]` 引用提供数据。指针和滚动事件每帧最多更新一次。鼠标、触控笔和触屏共用主指针坐标，初始及离开后回到视口中心。建议用 `transform` 制作视差，避免用滚动进度改变页面高度。
+
+### 动态示例
+
+把下面的片段放在最小主题的搜索框前，样式追加到 `style.css`。光点在 06:00–18:00 从左向右划过，进度条跟随页面滚动。
+
+```html
+<header class="sky">
+  <div class="sun"></div>
+  <strong>{{ greeting }}，{{ site.name }}</strong>
+  <p>{{ date }} · {{ weekday }} · {{ time.seconds }}</p>
+</header>
+```
+
+```css
+.sky {
+  position: relative; overflow: hidden; padding: 5rem 1.5rem 1.5rem;
+  color: white; background: linear-gradient(#304069, #15233f);
+}
+[data-period="morning"] .sky { background: linear-gradient(#e99768, #36466b) }
+[data-period="afternoon"] .sky { background: linear-gradient(#449bd5, #203967) }
+.sun {
+  --path: clamp(0, (var(--day-progress, .5) - .25) * 2, 1);
+  position: absolute; width: 24px; height: 24px; border-radius: 50%;
+  left: calc((100% - 24px) * var(--path));
+  top: calc(48px - sin(var(--path) * 180deg) * 36px);
+  background: #ffe49a; box-shadow: 0 0 24px #ffd578;
+}
+[data-period="evening"] .sun, [data-period="night"] .sun { display: none }
+.sky::after {
+  content: ""; position: fixed; inset: 0 0 auto; height: 3px;
+  background: var(--accent); transform-origin: left;
+  transform: scaleX(var(--scroll-progress, 0)); pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sun { transform: translateX(calc((var(--mouse-x, .5) - .5) * 10px)) }
+}
+```
+
+## 原生标签与本地媒体
+
+下面的扩展适用于 v2 的 `index.html` 和六个组件模板。原有 `ls-*` 标签继续使用各自的属性和嵌套规则。比如，导航模板的操作按钮可以放图片或 SVG，首页的 `ls-action` 仍只接受文字。
+
+### 标签与属性
+
+| 类型 | v2 新增标签 | 专用属性 |
+| --- | --- | --- |
+| 结构 | `article address figure figcaption h4 h5 h6 ol dl dt dd blockquote` | `ol` 支持 `start reversed` |
+| 文本 | `pre code kbd samp sub sup mark del ins abbr time q cite u s wbr ruby rt bdi bdo` | `time` 支持 `datetime` |
+| 折叠 | `details summary` | `details` 支持 `open`，第一个子元素须为 `summary` |
+| 数值 | `progress meter` | `value max`，`meter` 还支持 `min low high optimum` |
+| 表格 | `table caption thead tbody tfoot tr th td` | 单元格支持 `colspan rowspan`，表头还支持 `scope` |
+| 图片 | `img` | `src alt width height loading decoding` |
+| 媒体 | `video audio` | `src controls muted loop preload`，视频还支持 `poster width height autoplay playsinline` |
+
+普通 HTML 元素可写 `class id title lang dir aria-label aria-hidden data-*`，属性值是静态文本。自定义 `id` 必须以英文字母开头，后续仅用英文字母、数字、下划线或短横线，最长 64 个字符。首页和组件之间不可重名，保留 `group-` 和 `ls-` 前缀。循环内请改用类名。宽高属性用正整数，百分比请写到样式里。
+
+`style` 仅支持自定义变量及 `color background-color opacity width height aspect-ratio object-fit` 的简单值，如 `#b3f3e0`、`0.8`、`12rem`。函数、动画和资源引用请放到 `style.css`。不要把系统操作、搜索或循环放进折叠面板、进度条或媒体后备内容，也不要在按钮内嵌套折叠面板。
+
+可将下例直接放在最小主题的搜索框前。
+
+```html
+<details id="shortcuts" data-tone="jade" style="--hint: #298267">
+  <summary>快捷键</summary>
+  <p>按 <kbd>Ctrl</kbd> + <kbd>K</kbd> 搜索书签。</p>
+  <p>本地时间 <time>{{ time.seconds }}</time></p>
+</details>
+```
+
+### 图片和静态 SVG
+
+图片和视频封面支持 PNG、JPG、JPEG、WebP、AVIF、GIF 和 SVG。所有模板统一写 `assets/文件名` 或 `./assets/文件名`。装饰图片请用空的 `alt`。示例中的背包图来自[像素背包](../themes/pixel/assets/pack.png)。
+
+```html
+<img src="assets/pack.png" width="48" height="48" alt="背包" decoding="async">
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/>
+  <path d="M8 12l3 3 5-6" stroke="currentColor" stroke-width="2"/>
+</svg>
+```
+
+内联 SVG 和包内 `.svg` 文件都允许 `svg g path circle ellipse rect line polyline polygon title desc defs linearGradient radialGradient stop`。可用几何属性、`viewBox`、`transform`、填色、描边、透明度和渐变，`fill`、`stroke` 可用 `url(#渐变ID)`。内联图形用类名配合主题 CSS。请去掉编辑器元数据、内嵌样式、动画、链接、`use`、`foreignObject` 和外部引用。每份 SVG 文件最多 200 个元素、20 层嵌套。
+
+CSS 支持本地图片和 WOFF2、WOFF、TTF、OTF 字体。多倍图使用下面的写法，候选项必须是包内 `url()` 加倍率。
+
+```css
+.badge { background-image: image-set(url(assets/badge.png) 1x, url(assets/badge-hd.webp) 2x) }
+[data-tone="jade"] summary { color: var(--hint) }
+```
+
+### 视频壁纸与音频
+
+将视频放在首页分组外，准备同尺寸比例的封面。下面的 CSS 让背景留在页面内容后方，不拦截鼠标和触屏操作。
+
+```html
+<video class="wallpaper" src="assets/sky.webm" poster="assets/sky.webp"
+       autoplay muted loop playsinline aria-hidden="true"></video>
+```
+
+```css
+.ls-page { isolation: isolate; min-height: 100dvh }
+.wallpaper { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; pointer-events: none }
+```
+
+- 视频支持 MP4、WebM。自动播放须写 `muted`。系统开启减少动态效果时不自动播放，无控件的壁纸只显示封面。实际播放取决于浏览器的解码和播放策略。
+- 音频支持 MP3、OGG、WAV，必须提供手动控件，例如 `<audio src="assets/music.mp3" controls preload="none"></audio>`。音频不能自动播放。
+- 直接写 `src`，不要放 `source` 等子元素。播放器不能放入分组、菜单项循环、操作按钮或 `summary` 内。切换主题或关闭预览时，卸载的播放器会释放媒体地址。
+
 ## 文件及权限
 
-- 普通 HTML 标签支持 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。仅允许 class 属性，ls-action 和 ls-if 可额外使用 name。
+- v1 和 v2 共用的基础标签有 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。基础属性为 class，ls-action、ls-if 和组件内的 ls-icon 可额外使用 name。v2 的原生标签扩展见上节。
 - class 支持英文字母、数字、下划线、冒号、点、斜线和连字符。支持 `sm:`、`md:`、`hover:` 等常规变体。最多 400 个不同类，每个类不超过 96 个字符，不支持方括号任意值。自定义规则请写入 style.css。主题不依赖外部 Tailwind 服务。
-- 可选 `assets/` 下的 PNG、JPG、WebP 和 WOFF2，通过 CSS 的 `url(assets/bg.webp)` 引用。文件名用英文字母、数字、下划线、短横线和小写扩展名。不要嵌套目录。样式不支持反斜杠转义、@import、image-set 或外部资源。
-- ZIP 上限 1 MiB，总解压大小上限 3 MiB，最多 40 个条目，每个文本文件上限 64 KiB。模板最多 200 个元素，嵌套最多 20 层。禁止脚本文件、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
+- `assets/` 文件名用英文字母、数字、下划线、短横线和小写扩展名。不要嵌套目录。v1 只允许 PNG、JPG、WebP 和 WOFF2，通过 CSS 的 `url(assets/bg.webp)` 引用。样式不支持反斜杠转义、@import 或外部资源。CSS 内展开的资源引用合计最多 6 MiB。
+- 普通文件压缩后含 ZIP 目录开销最多 1 MiB，解压后最多 3 MiB。v2 音视频合计另有 8 MiB，整包最多 9 MiB。超过 1 MiB 的主题需要 IndexedDB 才能保存。ZIP 最多 40 个条目，每个文本文件（包括 SVG）上限 64 KiB。
+- 每份模板最多 200 个元素，嵌套最多 20 层。首页和组件共用 400 个不同类的限额。禁止脚本文件、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
 - 当前浏览器保留最近应用的一份自定义包，应用新的自定义包会替换旧包。预览不替换旧包。书签操作会使用真实数据，取消预览不会撤销书签操作。
+
+## 主题缓存
+
+应用自定义主题时，浏览器会将原始 ZIP、模板、编译后的 CSS 和包内资源写入 IndexedDB。音视频按二进制保存，播放器挂载时生成临时地址。再次打开时，系统仍会检查模板标签和属性，并重新绑定当前页面数据。旧版保存在 localStorage 的 ZIP 会在恢复使用时自动迁移，写入成功后才替换旧数据。
+
+修改主题后重新打包导入即可。即使主题名称和版本号相同，系统也会按 ZIP 内容区分。编译规则变化或缓存校验失败时，系统会用原始 ZIP 重建。浏览器不允许写入 IndexedDB 时，系统会尝试使用原有的 localStorage 保存方式，每次打开时重新编译。
+
+切回 Linear 或访问 `/?safe=1` 会保留已导入的自定义包。清除站点数据会同时删除原始 ZIP 和缓存，请自行保留原包。
 
 ## 打包示例
 

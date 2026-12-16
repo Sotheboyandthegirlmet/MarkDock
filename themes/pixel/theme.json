@@ -1,6 +1,27 @@
 {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "name": "像素背包",
-  "version": "1.0.0",
+  "version": "2.4.0",
+  "startup": {
+    "background": "#1b1d43"
+  },
+  "tokens": {
+    "background": "#343150",
+    "surface": "#272540",
+    "text": "#faf5ff",
+    "muted": "#cac5e3",
+    "accent": "#ffda84",
+    "danger": "#ff9e97",
+    "border": "#827ba6",
+    "borderWidth": "2px",
+    "radius": "0px",
+    "blur": "0px",
+    "shadow": "hard",
+    "dark": {
+      "background": "#25233e",
+      "surface": "#17182d",
+      "border": "#69658c"
+    }
+  },
   "author": "MarkDock"
 }

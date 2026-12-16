@@ -1,11 +1,33 @@
 "use client";
-import { createElement, useState, type ReactNode, type RefObject, type MouseEvent } from "react";
+import {
+  createElement, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type ReactNode, type RefObject, type MouseEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Bookmark, Category, Site } from "../model";
-import type { Theme } from "./parse";
+import type { ComponentName, Theme } from "./template";
+import { createThemeClock, mountDynamicTheme } from "./dynamic";
+import { finishThemeStartup } from "./startup";
 import { SortArea, SortableCard } from "../SortList";
+import { actionProps, commandIcon, dockCommands, type Actions } from "../Dock";
+import type { MenuItem } from "../ContextMenu";
+import { componentStyles } from "./componentStyles";
+import { assetType } from "./assets";
+import type { NativeProps } from "./markup";
+import type { ThemeVariables } from "./tokens";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
+type ComponentData = {
+  message?: string;
+  title?: string;
+  rows?: (content: (item: MenuItem) => ReactNode, className: string) => ReactNode;
+  item?: MenuItem;
+  action?: keyof ReturnType<typeof dockCommands>;
+};
+export type RenderComponent = (name: ComponentName, data?: ComponentData) => ReactNode;
+
+type RenderScope = { group?: Group; book?: Bookmark; data?: ComponentData };
+
 type Props = {
   theme: Theme;
   site: Site;
@@ -14,13 +36,15 @@ type Props = {
   admin: boolean;
   dark: boolean;
   accent: string;
+  variables: ThemeVariables;
   descriptions: boolean;
   search: RefObject<HTMLInputElement | null>;
   query: string;
   setQuery: (value: string) => void;
-  action: (name: string, event: MouseEvent) => void;
+  actions: Actions;
+  controls: ((render: RenderComponent) => ReactNode) | null;
+  preview: boolean;
   menu: (event: MouseEvent, cat?: Category, book?: Bookmark) => void;
-  closeMenu: () => void;
   toggle: (cat: Category) => void;
   openBook: (item: Bookmark) => void;
   reorder: (c: Category, order: number[]) => void;
@@ -40,13 +64,75 @@ const base = `
   @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 `;
 
+function ClockValue({ clock, field }: { clock: ReturnType<typeof createThemeClock>; field: string }) {
+  return useSyncExternalStore(clock.subscribe, () => clock.read(field));
+}
+
+function ThemeMedia({ tag, assets, attributes, className, children }: {
+  tag: "video" | "audio";
+  assets: Theme["assets"];
+  attributes: NativeProps;
+  className: string;
+  children: ReactNode;
+}) {
+  const { src, autoPlay, ...rest } = attributes;
+  const path = String(src);
+  const bytes = assets[path] as Uint8Array<ArrayBuffer>;
+  const ref = useRef<HTMLMediaElement>(null);
+  useLayoutEffect(() => {
+    const player = ref.current!;
+    const url = URL.createObjectURL(new Blob([bytes], { type: assetType(path) || "" }));
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      const play = !!autoPlay && !reduced.matches;
+      if (autoPlay && !play && !player.controls) {
+        player.removeAttribute("src");
+        player.load();
+      } else {
+        player.src = url;
+        // Sandboxed frames can suppress declarative autoplay even for muted video.
+        if (play) void player.play().catch(() => {});
+      }
+    };
+    update();
+    if (autoPlay) reduced.addEventListener("change", update);
+    return () => {
+      reduced.removeEventListener("change", update);
+      player.removeAttribute("src");
+      player.load();
+      URL.revokeObjectURL(url);
+    };
+  }, [tag, path, bytes, autoPlay, rest.controls]);
+  return createElement(tag, { ...rest, className, ref }, children);
+}
+
 export default function ThemePage(props: Props) {
   const { theme, groups, menu, admin, query } = props;
+  const defaults = theme.apiVersion === 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
   const [body, setBody] = useState<HTMLElement | null>(null);
-  function render(parent: ParentNode, group?: Group, book?: Bookmark): ReactNode {
+  const page = useRef<HTMLDivElement>(null);
+  const clock = useMemo(createThemeClock, [theme]);
+  useLayoutEffect(() => {
+    if (!page.current) return;
+    const text = [theme.root, ...Object.values(theme.components)].map((root) => root.textContent).join("\n");
+    const cleanup = mountDynamicTheme(page.current, clock, text, theme.css);
+    // The iframe load event only signals an empty shell. Wait for the portal and its styles.
+    finishThemeStartup();
+    return cleanup;
+  }, [body, clock, theme]);
+
+  const commands = dockCommands(props.actions);
+  const renderComponent: RenderComponent = (name, data = {}) => {
+    const root = theme.components[name];
+    return root ? render(root, { data }) : null;
+  };
+  function render(parent: ParentNode, scope: RenderScope = {}): ReactNode {
+    const { group, book, data } = scope;
     return Array.from(parent.childNodes, (node, i): ReactNode => {
       const c = group?.cat;
       if (node.nodeType === 3) {
+        const text = node.textContent ?? "";
+        if (!text.includes("{{")) return text;
         const fields = new Map([
           ["site.name", props.site.name],
           ["site.description", props.site.description],
@@ -54,12 +140,24 @@ export default function ThemePage(props: Props) {
           ["count", String(group?.items.length ?? 0)],
           ["description", !book || !props.descriptions ? "" : book.url ? book.description : "需要密码访问"],
         ]);
-        return node.textContent?.replace(/{{\s*([\w.]+)\s*}}/g, (_, key) => fields.get(key) ?? "");
+        if (data) {
+          fields.set("menu.title", data.title);
+          fields.set("item.label", data.item?.label);
+          fields.set("item.count", data.item?.count?.toString());
+          fields.set("toast.message", data.message);
+          if (data.action) fields.set("action.label", commands[data.action].label);
+        }
+        return text.split(/{{\s*([\w.]+)\s*}}/g).map((part, index) => {
+          if (index % 2 === 0) return part;
+          if (clock.read(part) !== undefined) return <ClockValue key={index} clock={clock} field={part} />;
+          return fields.get(part) ?? "";
+        });
       }
       if (node.nodeType !== 1) return null;
       const el = node as Element;
       const name = el.getAttribute("name") || "";
-      const className = el.className;
+      const className = el.getAttribute("class") ?? "";
+      const attributes = theme.props.get(el);
       const tag = el.localName;
       switch (tag) {
         case "ls-dock":
@@ -78,15 +176,51 @@ export default function ThemePage(props: Props) {
               onChange={(e) => props.setQuery(e.target.value)}
             />
           );
-        case "ls-action":
+        case "ls-menu-items":
+          return data?.rows?.((item) => render(el, { data: { ...data, item } }), className);
+        case "ls-menu-icon":
+          return <span key={i} className={("ls-menu-icon " + className).trim()}>{data?.item?.icon}</span>;
+        case "ls-icon":
           return (
-            <button key={i} className={className} onClick={(e) => props.action(name, e)}>
+            <span key={i} aria-hidden="true" className={((data?.action ? "ls-dock-icon " : "ls-icon ") + className).trim()}>
+              {commandIcon(commands, name || data?.action)}
+            </span>
+          );
+        case "ls-action": {
+          if (data) {
+            const action = name as keyof typeof commands;
+            const label = commands[action].label;
+            return (
+              <button
+                key={i}
+                className={("ls-dock-item ls-action " + className).trim()}
+                aria-label={label}
+                data-label={label}
+                {...actionProps(props.actions, name)}
+              >
+                {el.children.length || el.textContent?.trim()
+                  ? render(el, { data: { ...data, action } })
+                  : <span className="ls-dock-icon">{commandIcon(commands, name)}</span>}
+              </button>
+            );
+          }
+          return (
+            <button
+              key={i}
+              className={theme.apiVersion === 2 ? ("ls-action " + className).trim() : className}
+              {...actionProps(props.actions, name)}
+            >
               {el.textContent || name}
             </button>
           );
+        }
         case "ls-if": {
           const visible = {
             admin,
+            dark: props.dark,
+            active: data?.action ? actionProps(props.actions, data.action)["data-active"] : data?.item?.active,
+            danger: data?.item?.danger,
+            "has-count": data?.item?.count !== undefined,
             pinned: c?.id === 0,
             starred: book?.starred,
             locked: book?.access === "password",
@@ -94,7 +228,7 @@ export default function ThemePage(props: Props) {
           };
           return visible[name as keyof typeof visible] ? (
             <span key={i} className={className}>
-              {render(el, group, book)}
+              {render(el, scope)}
             </span>
           ) : null;
         }
@@ -107,7 +241,7 @@ export default function ThemePage(props: Props) {
                 data-pinned={g.cat.id === 0}
                 className={"ls-group " + className}
               >
-                {render(el, g)}
+                {render(el, { group: g })}
               </section>
             ))
           ) : (
@@ -119,7 +253,7 @@ export default function ThemePage(props: Props) {
           return c && group ? (
             <div key={i} onContextMenu={(e) => menu(e, c)}>
               <button className={className} aria-expanded={!group.hidden} onClick={() => props.toggle(c)}>
-                {el.textContent ? render(el, group) : c.name}
+                {el.textContent ? render(el, scope) : c.name}
               </button>
               <button className="ls-group-menu" aria-label={"管理" + c.name} onClick={(e) => menu(e, c)}>
                 ···
@@ -137,7 +271,7 @@ export default function ThemePage(props: Props) {
                   aria-label={item.name}
                   onClick={() => props.openBook(item)}
                 >
-                  {render(el, group, item)}
+                  {render(el, { group, book: item })}
                 </button>
                 <button className="ls-menu" aria-label={"书签操作 " + item.name} onClick={show}>
                   ···
@@ -172,21 +306,31 @@ export default function ThemePage(props: Props) {
               {props.favicon(book)}
             </span>
           ) : null;
+        case "video":
+        case "audio":
+          return (
+            <ThemeMedia key={i} tag={tag} assets={theme.assets} attributes={attributes!} className={className}>
+              {render(el, scope)}
+            </ThemeMedia>
+          );
+        case "img":
+        case "wbr":
         case "br":
         case "hr":
-          return createElement(tag, { key: i, className });
+          return createElement(tag, { key: i, className, ...attributes });
         default:
-          return createElement(tag, { key: i, className }, render(el, group, book));
+          return createElement(tag, { key: i, className, ...attributes }, render(el, scope));
       }
     });
   }
 
   // Only this constant shell enters srcDoc. Theme nodes and CSS are mounted as DOM and text.
-  const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/; font-src data:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
+  const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/; font-src data:; media-src blob:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
   return (
     <>
       <iframe
         className="themeFrame"
+        style={!body ? { backgroundColor: theme.background } : undefined}
         title={theme.name}
         sandbox="allow-same-origin"
         srcDoc={shell}
@@ -196,10 +340,13 @@ export default function ThemePage(props: Props) {
       {body &&
         createPortal(
           <div
+            ref={page}
             className="ls-page"
             data-dark={props.dark}
-            style={{ "--accent": props.accent } as React.CSSProperties}
-            onPointerDown={props.closeMenu}
+            data-tokens={props.variables ? "true" : undefined}
+            style={{ "--accent": props.accent, ...props.variables } as React.CSSProperties}
+            data-admin={theme.apiVersion === 2 ? admin : undefined}
+            data-preview={theme.apiVersion === 2 ? props.preview : undefined}
             onContextMenu={(e) => menu(e)}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -210,8 +357,9 @@ export default function ThemePage(props: Props) {
               if (e.key === "Escape") props.setQuery("");
             }}
           >
-            <style>{base + theme.css}</style>
+            <style>{defaults + theme.css}</style>
             {render(theme.root)}
+            {props.controls?.(renderComponent)}
           </div>,
           body,
         )}

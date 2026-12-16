@@ -2,6 +2,17 @@
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { Bookmark, Category } from "./model";
+import type { RenderComponent } from "./themes/ThemePage";
+
+export type MenuItem = {
+  action: string;
+  icon: ReactNode;
+  label: string;
+  run: () => void;
+  active?: boolean;
+  danger: boolean;
+  count?: number;
+};
 
 export type Menu = {
   x: number;
@@ -14,49 +25,100 @@ export type Menu = {
 
 export function ContextMenu({
   menu,
-  children,
+  items,
+  render,
   close,
+  themed,
 }: {
   menu: Menu;
-  children: ReactNode;
+  items: (MenuItem | null)[];
+  render?: RenderComponent;
   close: () => void;
+  themed: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const component = menu.kind === "categories" ? "category-menu" :
+    menu.kind === "sort" ? "sort-menu" : menu.kind === "add" ? "add-menu" : "context-menu";
+  const title = menu.kind === "categories" ? "分类快速跳转" : menu.book?.name ?? menu.cat?.name;
+  const label = title ?? (menu.kind === "sort" ? "排序" : menu.kind === "add" ? "新建" : "快捷操作");
+
+  // The system owns the button, accessible name and handler. Templates supply only its contents.
+  function rows(content?: (item: MenuItem) => ReactNode, className = "") {
+    return items.map((item, i) => {
+      if (!item) return <hr key={i} className="ls-menu-divider" />;
+      const icon = <span className="ls-menu-icon">{item.icon}</span>;
+      return (
+        <button
+          type="button"
+          key={item.action + i}
+          role="menuitem"
+          aria-label={item.count === undefined ? item.label : item.label + " · " + item.count}
+          className={themed ? ("ls-menu-item " + className).trim() : item.danger ? "danger" : ""}
+          data-action={item.action}
+          data-active={item.active}
+          data-danger={item.danger}
+          onClick={item.run}
+        >
+          {content ? content(item) : (
+            <>
+              {themed || item.count !== undefined ? icon : item.icon}
+              <span className={themed ? "ls-menu-label" : "truncate"}>{item.label}</span>
+              {item.count !== undefined && <small className="ls-menu-count">{item.count}</small>}
+            </>
+          )}
+        </button>
+      );
+    });
+  }
   useLayoutEffect(() => {
     const el = ref.current!;
-    const bounds = el.getBoundingClientRect();
-    const anchor = menu.trigger.getBoundingClientRect();
-    const x = menu.kind ? anchor.left + (anchor.width - bounds.width) / 2 : menu.x;
-    const y = menu.kind
-      ? anchor.top > bounds.height + 18
-        ? anchor.top - bounds.height - 18
-        : anchor.bottom + 6
-      : menu.y;
-    el.style.left = Math.max(8, Math.min(x, window.innerWidth - bounds.width - 8)) + "px";
-    el.style.top = Math.max(8, Math.min(y, window.innerHeight - bounds.height - 8)) + "px";
+    const doc = el.ownerDocument;
+    const win = doc.defaultView!;
+    const position = () => {
+      const anchor = menu.trigger.getBoundingClientRect();
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      const x = menu.kind ? anchor.left + (anchor.width - width) / 2 : menu.x;
+      const y = menu.kind
+        ? anchor.top > height + 18 ? anchor.top - height - 18 : anchor.bottom + 6
+        : menu.y;
+      el.style.left = Math.max(8, Math.min(x, doc.documentElement.clientWidth - width - 8)) + "px";
+      el.style.top = Math.max(8, Math.min(y, win.innerHeight - height - 8)) + "px";
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(el);
     el.querySelector("button")?.focus({ preventScroll: true });
     const dismiss = (e: Event) => {
       if (!el.contains(e.target as Node)) close();
     };
-    document.addEventListener("pointerdown", dismiss, true);
-    document.addEventListener("scroll", dismiss, true);
-    const source = menu.trigger.ownerDocument;
-    if (source !== document) source.addEventListener("scroll", dismiss, true);
-    window.addEventListener("resize", close);
+    // v1 triggers can live in a different document. Parent preview controls also dismiss v2 menus.
+    const documents = new Set([document, doc, menu.trigger.ownerDocument]);
+    for (const target of documents) {
+      target.addEventListener("pointerdown", dismiss, true);
+      target.addEventListener("scroll", dismiss, true);
+    }
+    win.addEventListener("resize", close);
     return () => {
-      document.removeEventListener("pointerdown", dismiss, true);
-      document.removeEventListener("scroll", dismiss, true);
-      if (source !== document) source.removeEventListener("scroll", dismiss, true);
-      window.removeEventListener("resize", close);
+      observer.disconnect();
+      for (const target of documents) {
+        target.removeEventListener("pointerdown", dismiss, true);
+        target.removeEventListener("scroll", dismiss, true);
+      }
+      win.removeEventListener("resize", close);
     };
   }, [menu, close]);
   return (
     <div
       ref={ref}
-      className={menu.kind === "categories" ? "context jumpMenu" : "context"}
+      className={themed ? "ls-context-menu" : menu.kind === "categories" ? "context jumpMenu" : "context"}
+      data-target={menu.kind ?? (menu.book ? "bookmark" : menu.cat ? "category" : "page")}
       role="menu"
-      aria-label={menu.kind === "categories" ? "分类快速跳转" : "快捷操作"}
-      onContextMenu={(e) => e.preventDefault()}
+      aria-label={label}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close();
       }}
@@ -65,19 +127,24 @@ export function ContextMenu({
       }}
       onKeyDown={(e) => {
         const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
-        const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const i = buttons.indexOf(e.currentTarget.ownerDocument.activeElement as HTMLButtonElement);
         if (e.key === "Escape") {
           e.stopPropagation();
           close();
           menu.trigger.focus({ preventScroll: true });
         }
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (buttons.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
           e.preventDefault();
           buttons[(i + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
         }
       }}
     >
-      {children}
+      {render?.(component, { title: label, rows }) ?? (
+        <>
+          {title && <small className="ls-menu-title truncate">{title}</small>}
+          {rows()}
+        </>
+      )}
     </div>
   );
 }
