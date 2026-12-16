@@ -57,6 +57,22 @@ test("首页、权限、图标缓存、排序与删除保护", { timeout: 30000 
   assert.match(initial, /分类快速跳转/);
   assert.doesNotMatch(initial, /<aside\b/);
   let cookie = "";
+  async function getIcons(ids, asCookie = cookie) {
+    const res = await fetch(base + "/api/icons?ids=" + ids.join(","), {
+      headers: { cookie: asCookie },
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()).icons;
+  }
+  async function waitForIcon(id, asCookie = cookie, timeout = 3000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      const icon = (await getIcons([id], asCookie))[id];
+      if (icon) return icon;
+      await delay(25);
+    }
+    assert.fail("图标未在预期时间内保存");
+  }
   async function post(action, values = {}, status = 200) {
     const res = await fetch(base + "/api", {
       method: "POST",
@@ -118,7 +134,9 @@ test("首页、权限、图标缓存、排序与删除保护", { timeout: 30000 
   const item = { category, name: "公开示例", url: origin + "/public", description: "测试", access: "public" };
   await post("bookmark", { ...item, url: "javascript:void(0)" }, 400);
   const a = await post("bookmark", item);
-  assert.match(a.bookmarks[0].icon, /^data:image\/svg/);
+  assert.equal(typeof a.savedBookmarkId, "number");
+  assert.equal(a.bookmarks[0].icon, null);
+  assert.match(await waitForIcon(a.savedBookmarkId), /^data:image\/svg/);
   await post("bookmark", { ...item, name: "仅自己可见", access: "private", url: origin + "/private-page" });
   const locked = await post("bookmark", {
     ...item,

@@ -42,6 +42,7 @@ import {
   X,
 } from "lucide-react";
 import { access, maxLogoSize, symbols, type Board, type Bookmark, type Category, type Site } from "./model";
+import { activeIconWatches, maxIconPolls, mergeIcons, watchSavedIcon, type IconWatch } from "./iconWatch";
 import { ContextMenu, type Menu } from "./ContextMenu";
 import ThemePage from "./themes/ThemePage";
 import { readPreference, useTheme } from "./themes/useTheme";
@@ -219,6 +220,7 @@ export default function Navigation({ initial }: { initial: Board }) {
   const [modal, setModal] = useState<Modal | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [iconWatch, setIconWatch] = useState<IconWatch>({});
   const [visibility, setVisibility] = useState("public");
   const [sort, setSort] = useState("default");
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -229,6 +231,49 @@ export default function Navigation({ initial }: { initial: Board }) {
     const timeout = setTimeout(() => setNotice(""), 1800);
     return () => clearTimeout(timeout);
   }, [notice]);
+  useEffect(() => {
+    const active = activeIconWatches(iconWatch, bookmarks);
+    const watched = Object.keys(iconWatch).length;
+    const pendingIds = Object.keys(active);
+    if (!pendingIds.length) {
+      if (watched) setIconWatch({});
+      return;
+    }
+    // Drop watches whose bookmark was deleted, edited or already filled.
+    if (pendingIds.length !== watched) {
+      setIconWatch(active);
+      return;
+    }
+    const ids = pendingIds.join(",");
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let polls = 0;
+    async function poll() {
+      polls++;
+      try {
+        const res = await fetch("/api/icons?ids=" + ids, { cache: "no-store" });
+        if (res.ok) {
+          const { icons } = (await res.json()) as { icons?: Record<string, string> };
+          if (!stopped && icons) {
+            setData((previous) => {
+              const merged = mergeIcons(previous.bookmarks, icons, iconWatch);
+              return merged ? { ...previous, bookmarks: merged } : previous;
+            });
+          }
+        }
+      } catch {
+        /* Keep retrying until the poll limit; failures fall back to the initial. */
+      }
+      if (stopped) return;
+      if (polls < maxIconPolls) timer = setTimeout(poll, 500);
+      else setIconWatch({});
+    }
+    timer = setTimeout(poll, 300);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [iconWatch, bookmarks]);
   function showMenu(e: React.MouseEvent, options: Partial<Menu> = {}) {
     if (e.shiftKey || (e.target as Element).closest("input,select,textarea")) return;
     e.preventDefault();
@@ -364,6 +409,21 @@ export default function Navigation({ initial }: { initial: Board }) {
           }
         }
         if (action === "bookmark") {
+          const savedId =
+            typeof result.savedBookmarkId === "number" ? result.savedBookmarkId : values.id;
+          const saved = result.bookmarks.find((b: Bookmark) => b.id === savedId) as
+            | Bookmark
+            | undefined;
+          if (saved) {
+            const nextWatch = watchSavedIcon(saved);
+            setIconWatch((previous) => {
+              if (nextWatch) return { ...previous, [saved.id]: nextWatch };
+              if (!(saved.id in previous)) return previous;
+              const next = { ...previous };
+              delete next[saved.id];
+              return next;
+            });
+          }
           setQuery("");
           setCollapsed([]);
           if (filter !== "all" && filter !== values.category) choose(Number(values.category));
