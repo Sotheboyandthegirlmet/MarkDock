@@ -3,6 +3,7 @@ const tags = new Set(
   "div main header footer section nav aside h1 h2 h3 p span strong em small b i ul li br hr".split(" "),
 );
 const actions = new Set("all starred categories sort settings login add-bookmark add-category".split(" "));
+const extraActions = new Set(["search", "toggle-dark", "add"]);
 const slots = new Set(
   "ls-search ls-action ls-groups ls-category ls-bookmark ls-favicon ls-dock ls-if".split(" "),
 );
@@ -12,6 +13,7 @@ export function requireValid(ok: unknown, message: string): asserts ok {
 }
 
 export type CompiledTheme = {
+  apiVersion: 1 | 2;
   name: string;
   pixelChrome: boolean;
   background?: string;
@@ -19,7 +21,7 @@ export type CompiledTheme = {
   css: string;
 };
 
-export function parseTemplate(html: string) {
+export function parseTemplate(html: string, apiVersion: 1 | 2) {
   // Read an inert template. Only the allowlisted fields below are used to create React elements.
   const template = document.implementation.createHTMLDocument().createElement("template");
   template.innerHTML = html;
@@ -45,7 +47,7 @@ export function parseTemplate(html: string) {
     const key = el.getAttribute("name") || "";
     if (tag === "ls-action")
       requireValid(
-        actions.has(key) && !el.closest("ls-bookmark,ls-groups"),
+        (actions.has(key) || (apiVersion === 2 && extraActions.has(key))) && !el.closest("ls-bookmark,ls-groups"),
         "未知操作或操作位置有误：" + key,
       );
     if (tag === "ls-if")
@@ -68,18 +70,20 @@ export function parseTemplate(html: string) {
   for (const tag of ["ls-search", "ls-groups", "ls-category", "ls-bookmark"])
     requireValid(root.querySelectorAll(tag).length === 1, "需要且只能有一个 <" + tag + ">");
   requireValid(classes.size <= 400, "样式类数量超限");
-  const dock = !!root.querySelector("ls-dock");
+  const docks = root.querySelectorAll("ls-dock");
+  requireValid(apiVersion === 1 || docks.length <= 1, "只允许一个 <ls-dock>");
+  const dock = docks.length > 0;
   requireValid(
     dock ||
       Array.from(root.querySelectorAll('ls-action[name="settings"]')).some((el) => !el.closest("ls-if")),
     "自定义导航必须提供 settings 操作",
   );
-  return { root, dock, classes };
+  return { root, dock, dockClass: docks[0]?.className ?? "", classes };
 }
 
 export function restoreTheme(compiled: CompiledTheme) {
-  const { root, dock } = parseTemplate(compiled.html);
-  return { ...compiled, root, dock };
+  const { root, dock, dockClass } = parseTemplate(compiled.html, compiled.apiVersion);
+  return { ...compiled, root, dock, dockClass };
 }
 
 export type Theme = ReturnType<typeof restoreTheme>;

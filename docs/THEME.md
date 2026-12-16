@@ -1,10 +1,10 @@
-# MarkDock 主题规范 v1
+# MarkDock 主题规范 v2
 
 主题可以重新组织首页，使用本地 Tailwind CSS 4 工具类和自定义 CSS。请从 [像素背包源码](../themes/pixel/) 或 [示例 ZIP](../public/themes/pixel.zip) 开始。外观设置支持预览、取消和应用。使用自己的导航时也会保留右上角的系统设置入口。访问 `/?safe=1` 可恢复 Linear，随后回到 `/`。
 
 ## 交给 AI 的提示词
 
-> 请根据随附的 MarkDock 主题规范 v1 制作一套原创导航主题。使用 HTML 片段、下文给出的 ls 组件和 Tailwind 4 常规类，补充本地 CSS。兼顾窄屏、键盘、长标题和密码书签。保留搜索、分类、右键菜单、排序手柄和设置入口。禁止 JavaScript、事件属性、外部请求和 CDN。输出 theme.json、index.html 和 style.css，并将这些文件直接放在 ZIP 根目录。风格要求由我另行提供。
+> 请根据随附的 MarkDock 主题规范 v2 制作一套原创导航主题。使用 HTML 片段、下文给出的 ls 组件和 Tailwind 4 常规类，补充本地 CSS。使用组件样式 API 统一导航、右键菜单、排序和消息提示的外观。兼顾窄屏、键盘、长标题和密码书签。保留搜索、分类、右键菜单、排序手柄和设置入口。禁止 JavaScript、事件属性、外部请求和 CDN。输出 theme.json、index.html 和 style.css，并将这些文件直接放在 ZIP 根目录。风格要求由我另行提供。
 
 > 按需使用下文的动态主题 API。在文本中放置时间占位符，在 CSS 中读取 .ls-page 的数据属性和变量。为动态装饰保留静态回退，尊重减少动态效果偏好。
 
@@ -13,14 +13,14 @@
 **theme.json** 使用 UTF-8 编码。名称不超过 40 个字符。
 
 ```json
-{ "apiVersion": 1, "name": "青瓷" }
+{ "apiVersion": 2, "name": "青瓷" }
 ```
 
 可选的 `startup.background` 用于刷新时的首屏背景。建议与主题的页面底色一致，使用六位十六进制颜色。
 
 ```json
 {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "name": "青瓷",
   "startup": { "background": "#eef6f3" }
 }
@@ -63,7 +63,7 @@ body { background: #eef6f3; color: #21433c }
 
 ## 导航选择
 
-包含 `<ls-dock></ls-dock>` 会启用固定在主页面底部的系统导航栏。外观设置在底栏内，右上角不会重复显示。系统导航、右键菜单、预览条和弹窗由主页面渲染，主题 CSS 无法直接修改。可在 `theme.json` 中加入 `"chrome": "pixel"` 选用内置像素风控件。省略或填入未知值时使用默认样式。
+保留一个 `<ls-dock></ls-dock>` 即可启用系统导航。它默认固定在底部，包含外观设置。v2 将导航挂在主题根元素 `.ls-page` 下，标签的位置不影响挂载点。写成 `<ls-dock class="tools"></ls-dock>` 可给导航增加 `tools` 类。无需重复创建菜单或编写点击逻辑。
 
 完全自定义导航时，去掉该标签，并在循环及条件外放置 `settings` 操作。示例导航如下。
 
@@ -80,7 +80,63 @@ body { background: #eef6f3; color: #21433c }
 </nav>
 ```
 
-以上八个操作是完整的白名单。操作标签只接受纯文本，不能放在分组内。账户按钮根据登录状态打开登录或退出对话框。新增操作始终受系统权限控制。
+上面八个操作在 v1 和 v2 中均可用。v2 还支持 `search` 聚焦搜索框、`toggle-dark` 切换明暗模式、`add` 弹出新建菜单。操作标签只接受纯文本，不能放在分组内。账户按钮根据登录状态打开登录或退出对话框。新增操作始终受系统权限控制。
+
+## 组件样式 API
+
+在 v2 的 `style.css` 中使用下表的选择器。默认样式位于 `@layer markdock`，普通 CSS 可以直接覆盖。菜单和提示在没有 `ls-dock` 时依然可用。模板中的 `ls-*` 标签与渲染后的 CSS 类名用途不同，请勿手写菜单节点。
+
+| 选择器 | 用途 |
+| --- | --- |
+| `.ls-dock`、`.ls-dock-item`、`.ls-dock-divider` | 导航容器、按钮和分隔线 |
+| `.ls-dock-icon`、`.ls-dock-label` | 图标和默认隐藏的文字。悬浮提示由按钮的 `::before` 显示 |
+| `.ls-action` | 自定义 `ls-action` 按钮 |
+| `.ls-context-menu` | 菜单容器，`data-target` 可为 `page`、`category`、`bookmark`、`categories`、`sort`、`add` |
+| `.ls-menu-title`、`.ls-menu-divider` | 菜单标题和分隔线 |
+| `.ls-menu-item`、`.ls-menu-icon`、`.ls-menu-label`、`.ls-menu-count` | 菜单按钮、图标、文字和分类计数 |
+| `.ls-toast` | 复制、置顶、保存等操作的成功提示 |
+
+导航和自定义操作按钮的 `data-action` 对应操作名。`data-active="true"` 表示当前筛选、非默认排序、深色模式或已登录，`aria-expanded="true"` 表示相应菜单已打开。`.ls-page` 提供 `data-admin`、`data-preview` 和 `data-dark`，取值为 `true` 或 `false`。
+
+| 菜单类型 | 可出现的 `data-action` |
+| --- | --- |
+| 页面 | `add-bookmark`、`add-category`、`sort-categories`、`settings`、`site`、`toggle-dark`、`login` |
+| 分类 | `toggle-category`、`sort-bookmarks`、`add-bookmark`、`sort-categories`、`edit`、`delete`、`login` |
+| 书签 | `open`、`copy`、`pin`、`move-first`、`sort-bookmarks`、`star`、`edit`、`delete`、`login` |
+| 分类跳转、排序、新建 | `jump`、`sort-default`、`sort-name`、`sort-latest`、`sort-categories`、`sort-pinned`、`add-bookmark`、`add-category`、`login` |
+
+菜单操作由系统根据权限和目标生成。删除项带有 `data-danger="true"`，排序选项、置顶和星标提供 `data-active`。以下样式可直接加到最小主题中。
+
+```css
+.ls-page {
+  --ls-surface: #eef6f3;
+  --ls-text: #21433c;
+  --ls-border: #b7d9ce;
+  --ls-accent: #116957;
+  --ls-danger: #ae2842;
+  --ls-radius: 16px;
+  --ls-shadow: 0 10px 30px #0b302329;
+}
+.ls-page[data-dark="true"] {
+  --ls-surface: #13201e;
+  --ls-text: #edf9f3;
+  --ls-accent: #7edac1;
+  --ls-danger: #ffaaba;
+}
+.ls-dock { border-radius: 28px }
+.ls-dock-item[data-active="true"] { box-shadow: inset 0 -3px var(--ls-accent) }
+.ls-dock-item[data-action="add"] { background: var(--ls-accent); color: var(--ls-surface) }
+.ls-context-menu[data-target="bookmark"] { width: 240px }
+.ls-menu-item[data-danger="true"] { font-weight: bold }
+.ls-menu-item:focus-visible { outline: 2px solid var(--ls-accent); outline-offset: -2px }
+[data-period="night"] .ls-toast { border-color: #8495ff }
+```
+
+请保留菜单的固定定位、可滚动高度和键盘焦点样式。系统根据触发位置、菜单大小和视口设置 `left`、`top`。避免给 `.ls-page` 添加会改变固定定位参照的 `transform`。导航移到顶部时，记得给页面留出空间。预览条的上下箭头可以切换位置。
+
+预览条、独立设置入口、错误提示以及登录、解锁、设置和删除确认等弹窗仍由主页面渲染，主题 CSS 不会进入主页面。
+
+**v1 兼容性**　保留 `"apiVersion": 1` 时，系统导航和菜单继续在主页面显示，仍可用 `"chrome": "pixel"`。升级到 v2 后该预设不再生效。请检查原有的全局按钮样式，并参考[像素背包的 CSS](../themes/pixel/style.css)适配组件。
 
 ## 数据和布局
 
@@ -97,7 +153,7 @@ body { background: #eef6f3; color: #21433c }
 
 ## 动态主题 API
 
-沿用 `apiVersion: 1`，直接在 `index.html` 和 `style.css` 中引用即可。预览和应用时都会更新。时间来自访问者的本地时钟，时段按固定钟点划分，季节按北半球月份划分，不读取地理位置，也不计算实际日出日落。
+v1 和 v2 都可直接在 `index.html` 和 `style.css` 中引用。预览和应用时都会更新。时间来自访问者的本地时钟，时段按固定钟点划分，季节按北半球月份划分，不读取地理位置，也不计算实际日出日落。
 
 ### 文本占位符
 

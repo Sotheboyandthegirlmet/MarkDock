@@ -44,7 +44,8 @@ export function unpack(bytes: Uint8Array) {
   }
   const meta = JSON.parse(read("theme.json"));
   requireValid(
-    meta?.apiVersion === 1 && typeof meta.name === "string" && meta.name.trim() && meta.name.length <= 40,
+    (meta?.apiVersion === 1 || meta?.apiVersion === 2) &&
+      typeof meta.name === "string" && meta.name.trim() && meta.name.length <= 40,
     "请检查主题名和 apiVersion",
   );
   const css = read("style.css");
@@ -67,8 +68,9 @@ export function unpack(bytes: Uint8Array) {
   const color = meta.startup?.background;
   const background = typeof color === "string" && /^#[\da-f]{6}$/i.test(color) ? color : undefined;
   return {
+    apiVersion: meta.apiVersion as 1 | 2,
     name: meta.name as string,
-    pixelChrome: meta.chrome === "pixel",
+    pixelChrome: meta.apiVersion === 1 && meta.chrome === "pixel",
     background,
     style,
     html: read("index.html"),
@@ -76,8 +78,8 @@ export function unpack(bytes: Uint8Array) {
 }
 
 export async function parseTheme(bytes: Uint8Array) {
-  const { name, pixelChrome, background, style, html } = unpack(bytes);
-  const { root, dock, classes } = parseTemplate(html);
+  const { style, ...compiled } = unpack(bytes);
+  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion);
   const tw = await compile(process.env.MARKDOCK_THEME_CSS! + "\n@tailwind utilities;");
-  return { name, html, root, dock, pixelChrome, background, css: tw.build([...classes]) + "\n" + style };
+  return { ...compiled, ...template, css: tw.build([...classes]) + "\n" + style };
 }

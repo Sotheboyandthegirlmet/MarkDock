@@ -78,7 +78,10 @@ test("像素主题示例与源码一致，支持本地 Tailwind 和可选系统�
     assert.deepEqual(Buffer.from(files[name]), readFileSync("themes/pixel/" + name));
   const theme = await parseTheme(example);
   assert.equal(theme.dock, true);
-  assert.equal(theme.pixelChrome, true);
+  assert.equal(theme.apiVersion, 2);
+  assert.equal(theme.pixelChrome, false);
+  assert.match(theme.css, /\.ls-dock-icon/);
+  assert.match(theme.css, /\.ls-context-menu/);
   assert.match(theme.css, /grid-template-columns: repeat\(4,/);
   assert.match(theme.css, /data:image\/png;base64,/);
   assert.match(theme.css, /data:font\/woff2;base64,/);
@@ -86,11 +89,26 @@ test("像素主题示例与源码一致，支持本地 Tailwind 和可选系统�
   assert.equal((await parseTheme(template(custom))).dock, false);
   await assert.rejects(parseTheme(template(html.replace("<ls-dock></ls-dock>", ""))), /settings/);
 });
-test("仅允许预设的像素系统样式，旧主题和未知样式保留默认外观", async () => {
-  for (const chrome of [undefined, "other", ["pixel"]]) {
+test("v1 保留原有像素系统样式和操作白名单", async () => {
+  for (const chrome of [undefined, "other", ["pixel"], "pixel"]) {
     const meta = strToU8(JSON.stringify({ name: "像素背包", apiVersion: 1, chrome }));
     const theme = await parseTheme(pack({ "theme.json": meta }));
-    assert.equal(theme.pixelChrome, false);
+    assert.equal(theme.apiVersion, 1);
+    assert.equal(theme.pixelChrome, chrome === "pixel");
+    await assert.rejects(parseTheme(pack({
+      "theme.json": meta,
+      "index.html": strToU8(html + '<ls-action name="add">新建</ls-action>'),
+    })), /未知操作/);
+  }
+});
+test("v2 支持导航类名、搜索、明暗切换和新建菜单，拒绝重复导航和未知版本", async () => {
+  const actions = ["search", "toggle-dark", "add"].map((name) => `<ls-action name="${name}"></ls-action>`);
+  const theme = await parseTheme(template(html.replace("<ls-dock>", '<ls-dock class="tools gap-4">') + actions.join("")));
+  assert.equal(theme.dockClass, "tools gap-4");
+  await assert.rejects(parseTheme(template(html + "<ls-dock></ls-dock>")), /只允许一个/);
+  for (const apiVersion of [0, 3, "2", null]) {
+    const meta = strToU8(JSON.stringify({ name: "测试", apiVersion }));
+    await assert.rejects(parseTheme(pack({ "theme.json": meta })), /apiVersion/);
   }
 });
 test("拒绝脚本、事件、任意链接、未知动作和越界文件", async () => {

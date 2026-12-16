@@ -253,3 +253,59 @@ article:is(:hover, :focus-within, .dragging) .slot {
   .brand:before, h1 { font-size:clamp(29px,9vw,40px) }
   .clock { margin:14px 0 18px }
 }
+
+/* The toolbar and menus use the same palette as the inventory. */
+.ls-page {
+  --ls-surface:#272540; --ls-text:#faf5ff; --ls-border:#524e78;
+  --ls-danger:#ff9e97; --ls-accent:var(--gold); --ls-radius:0px; --ls-shadow:var(--frame);
+}
+.ls-dock, .ls-context-menu, .ls-toast {
+  border:2px solid #827ba6; color-scheme:dark;
+}
+.ls-dock { width:min(524px,calc(100vw - 24px)) }
+.ls-dock-divider { background:#13132b; box-shadow:2px 0 #59577a; height:30px; width:2px }
+.ls-dock-item {
+  flex:1; height:46px; border:2px solid #15142b; background:#383754;
+  box-shadow:inset 2px 2px #59587d, inset -2px -3px #292644;
+}
+.ls-dock-item:is([data-active="true"]:not([data-action="toggle-dark"]),[aria-expanded="true"],:hover,:focus-visible) {
+  background:#615070; border-color:var(--gold); box-shadow:inset 0 -3px #392e52;
+}
+.ls-dock-item:active { transform:translateY(2px) }
+.ls-dock-item::before {
+  background:#26223e; border:2px solid #9682a6; border-radius:0; color:#ffdf90;
+  box-shadow:0 0 0 2px var(--ink);
+}
+.ls-dock-icon {
+  width:min(32px,100%); aspect-ratio:1;
+  background:url(assets/tools.png) var(--tool,0%) center / 1100% 100% no-repeat;
+  image-rendering:pixelated;
+}
+.ls-dock-icon svg { display:none }
+.ls-dock [data-action="starred"] { --tool:10% }
+.ls-dock [data-action="categories"] { --tool:20% }
+.ls-dock [data-action="search"] { --tool:30% }
+.ls-dock [data-action="sort"] { --tool:40% }
+.ls-dock [data-action="add"] { --tool:50% }
+.ls-dock [data-action="toggle-dark"] { --tool:60% }
+.ls-dock [data-action="toggle-dark"][data-active="true"] { --tool:70% }
+.ls-dock [data-action="settings"] { --tool:80% }
+.ls-dock [data-action="login"] { --tool:90% }
+.ls-dock [data-action="login"][data-active="true"] { --tool:100% }
+.ls-context-menu { padding:8px; width:232px }
+.ls-menu-title {
+  color:var(--gold); font-weight:700; padding-bottom:10px; margin-bottom:4px;
+  border-bottom:2px solid #534e71; font-size:13px;
+}
+.ls-menu-item { min-height:38px; font-weight:500 }
+.ls-menu-item:is(:hover,:focus-visible) {
+  background:var(--gold); box-shadow:inset 0 -3px #df9148; color:#241e38;
+}
+.ls-menu-item[data-danger="true"]:is(:hover,:focus-visible) {
+  background:var(--ls-danger); box-shadow:inset 0 -3px #c86773;
+}
+@media(max-width:540px) {
+  .ls-dock { padding:4px; gap:1px }
+  .ls-dock-item { height:40px }
+  .ls-dock-divider { display:none }
+}

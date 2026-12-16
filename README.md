@@ -121,7 +121,9 @@ docker compose up -d --no-build --pull never
 | 像素背包 | 全屏像素山湖随本地时间切换晨、昼、暮、夜，搭配背包格、底部工具栏和像素风右键菜单 |
 | 自定义主题 | 受控 HTML 组件、本地 Tailwind CSS 4 工具类、自定义 CSS、包内图片或字体和[动态主题 API](docs/THEME.md#动态主题-api) |
 
-主题可以用 `{{ time.seconds }}` 显示实时时钟，用 `[data-period="night"]` 切换夜间配色，或用 `var(--day-progress)` 计算太阳位置。时间取自访问者的浏览器。指针、视口和滚动进度也可直接用于 CSS，已有 v1 主题无需修改。
+使用 `"apiVersion": 2` 可通过[组件样式 API](docs/THEME.md#组件样式-api)设计浮动导航、右键菜单、分类跳转、排序、新建菜单和成功提示。预览条可上下换位。登录、设置和删除确认等弹窗保留在主页面。已有 v1 主题无需修改。
+
+主题可以用 `{{ time.seconds }}` 显示实时时钟，用 `[data-period="night"]` 切换夜间配色，或用 `var(--day-progress)` 计算太阳位置。时间取自访问者的浏览器。指针、视口和滚动进度也可直接用于 CSS。
 
 刷新时，已启用的主题会先显示[启动背景](docs/THEME.md#最小主题)，等内容就绪后再显示页面。恢复失败或超过 10 秒时，本次访问会回退到 Linear，保留已导入的主题包。
 

@@ -1155,6 +1155,17 @@ p[role="alert"],
   flex: none;
   font-size: 13px;
 }
+.app .previewBar[data-bottom="true"] {
+  top: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+.previewBar[data-bottom="true"] p {
+  top: auto;
+  bottom: 100%;
+}
+@media (max-width: 520px) {
+  .previewBar { gap: 6px; padding: 5px 7px }
+}
 .previewBar p {
   position: absolute;
   top: 100%;

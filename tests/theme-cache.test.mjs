@@ -50,6 +50,8 @@ test("预览不落盘，应用后复用 CSS、图片和字体，同名新包按�
   assert.equal(warm.cached, true);
   assert.notEqual(warm.theme.root, preview.theme.root);
   assert.equal(warm.theme.dock, preview.theme.dock);
+  assert.equal(warm.theme.apiVersion, 2);
+  assert.equal(warm.theme.dockClass, preview.theme.dockClass);
   assert.equal(warm.theme.css, preview.theme.css);
   assert.match(warm.theme.css, /data:image\/png;base64,/);
   assert.match(warm.theme.css, /data:font\/woff2;base64,/);

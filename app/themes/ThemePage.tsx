@@ -9,6 +9,8 @@ import type { Theme } from "./template";
 import { createThemeClock, mountDynamicTheme } from "./dynamic";
 import { finishThemeStartup } from "./startup";
 import { SortArea, SortableCard } from "../SortList";
+import { actionProps, type Actions } from "../Dock";
+import { componentStyles } from "./componentStyles";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
 type Props = {
@@ -23,9 +25,10 @@ type Props = {
   search: RefObject<HTMLInputElement | null>;
   query: string;
   setQuery: (value: string) => void;
-  action: (name: string, event: MouseEvent) => void;
+  actions: Actions;
+  controls: ReactNode;
+  preview: boolean;
   menu: (event: MouseEvent, cat?: Category, book?: Bookmark) => void;
-  closeMenu: () => void;
   toggle: (cat: Category) => void;
   openBook: (item: Bookmark) => void;
   reorder: (c: Category, order: number[]) => void;
@@ -51,6 +54,7 @@ function ClockValue({ clock, field }: { clock: ReturnType<typeof createThemeCloc
 
 export default function ThemePage(props: Props) {
   const { theme, groups, menu, admin, query } = props;
+  const defaults = theme.apiVersion === 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
   const [body, setBody] = useState<HTMLElement | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const clock = useMemo(createThemeClock, [theme]);
@@ -105,7 +109,11 @@ export default function ThemePage(props: Props) {
           );
         case "ls-action":
           return (
-            <button key={i} className={className} onClick={(e) => props.action(name, e)}>
+            <button
+              key={i}
+              className={theme.apiVersion === 2 ? ("ls-action " + className).trim() : className}
+              {...actionProps(props.actions, name)}
+            >
               {el.textContent || name}
             </button>
           );
@@ -226,7 +234,8 @@ export default function ThemePage(props: Props) {
             className="ls-page"
             data-dark={props.dark}
             style={{ "--accent": props.accent } as React.CSSProperties}
-            onPointerDown={props.closeMenu}
+            data-admin={theme.apiVersion === 2 ? admin : undefined}
+            data-preview={theme.apiVersion === 2 ? props.preview : undefined}
             onContextMenu={(e) => menu(e)}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -237,8 +246,9 @@ export default function ThemePage(props: Props) {
               if (e.key === "Escape") props.setQuery("");
             }}
           >
-            <style>{base + theme.css}</style>
+            <style>{defaults + theme.css}</style>
             {render(theme.root)}
+            {props.controls}
           </div>,
           body,
         )}
