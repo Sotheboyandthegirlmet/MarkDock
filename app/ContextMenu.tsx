@@ -2,6 +2,17 @@
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { Bookmark, Category } from "./model";
+import type { RenderComponent } from "./themes/ThemePage";
+
+export type MenuItem = {
+  action: string;
+  icon: ReactNode;
+  label: string;
+  run: () => void;
+  active?: boolean;
+  danger: boolean;
+  count?: number;
+};
 
 export type Menu = {
   x: number;
@@ -14,16 +25,51 @@ export type Menu = {
 
 export function ContextMenu({
   menu,
-  children,
+  items,
+  render,
   close,
   themed,
 }: {
   menu: Menu;
-  children: ReactNode;
+  items: (MenuItem | null)[];
+  render?: RenderComponent;
   close: () => void;
   themed: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const component = menu.kind === "categories" ? "category-menu" :
+    menu.kind === "sort" ? "sort-menu" : menu.kind === "add" ? "add-menu" : "context-menu";
+  const title = menu.kind === "categories" ? "分类快速跳转" : menu.book?.name ?? menu.cat?.name;
+  const label = title ?? (menu.kind === "sort" ? "排序" : menu.kind === "add" ? "新建" : "快捷操作");
+
+  // The system owns the button, accessible name and handler. Templates supply only its contents.
+  function rows(content?: (item: MenuItem) => ReactNode, className = "") {
+    return items.map((item, i) => {
+      if (!item) return <hr key={i} className="ls-menu-divider" />;
+      const icon = <span className="ls-menu-icon">{item.icon}</span>;
+      return (
+        <button
+          type="button"
+          key={item.action + i}
+          role="menuitem"
+          aria-label={item.count === undefined ? item.label : item.label + " · " + item.count}
+          className={themed ? ("ls-menu-item " + className).trim() : item.danger ? "danger" : ""}
+          data-action={item.action}
+          data-active={item.active}
+          data-danger={item.danger}
+          onClick={item.run}
+        >
+          {content ? content(item) : (
+            <>
+              {themed || item.count !== undefined ? icon : item.icon}
+              <span className={themed ? "ls-menu-label" : "truncate"}>{item.label}</span>
+              {item.count !== undefined && <small className="ls-menu-count">{item.count}</small>}
+            </>
+          )}
+        </button>
+      );
+    });
+  }
   useLayoutEffect(() => {
     const el = ref.current!;
     const doc = el.ownerDocument;
@@ -68,7 +114,7 @@ export function ContextMenu({
       className={themed ? "ls-context-menu" : menu.kind === "categories" ? "context jumpMenu" : "context"}
       data-target={menu.kind ?? (menu.book ? "bookmark" : menu.cat ? "category" : "page")}
       role="menu"
-      aria-label={menu.kind === "categories" ? "分类快速跳转" : "快捷操作"}
+      aria-label={label}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -93,7 +139,12 @@ export function ContextMenu({
         }
       }}
     >
-      {children}
+      {render?.(component, { title: label, rows }) ?? (
+        <>
+          {title && <small className="ls-menu-title truncate">{title}</small>}
+          {rows()}
+        </>
+      )}
     </div>
   );
 }

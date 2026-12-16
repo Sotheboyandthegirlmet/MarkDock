@@ -309,3 +309,13 @@ article:is(:hover, :focus-within, .dragging) .slot {
   .ls-dock-item { height:40px }
   .ls-dock-divider { display:none }
 }
+.tool-belt { display:contents }
+.chest-title { padding-left:33px; background:url(assets/folder.png) 8px 6px / 18px auto no-repeat }
+.flag, .ls-menu-count b {
+  margin-left:auto; background:var(--ink); color:var(--gold); padding:1px 6px;
+  font-size:12px; box-shadow:0 2px #0d0c1e;
+}
+[data-danger="true"] .flag { color:var(--ls-danger) }
+.reward, .reward .ls-icon { display:flex; align-items:center; gap:8px }
+.reward .ls-icon { color:var(--gold) }
+.reward svg { width:17px; height:17px }

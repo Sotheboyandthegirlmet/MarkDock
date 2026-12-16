@@ -8,6 +8,8 @@
 
 > 按需使用下文的动态主题 API。在文本中放置时间占位符，在 CSS 中读取 .ls-page 的数据属性和变量。为动态装饰保留静态回退，尊重减少动态效果偏好。
 
+> 若需要重新排列导航按钮、菜单项内部元素或提示内容，请在 components/ 下只提供需要替换的 HTML 模板。菜单项使用 ls-menu-items 循环，保留系统提供的操作名称和设置入口。请勿自行添加管理操作或编写登录弹窗。
+
 ## 最小主题
 
 **theme.json** 使用 UTF-8 编码。名称不超过 40 个字符。
@@ -80,7 +82,73 @@ body { background: #eef6f3; color: #21433c }
 </nav>
 ```
 
-上面八个操作在 v1 和 v2 中均可用。v2 还支持 `search` 聚焦搜索框、`toggle-dark` 切换明暗模式、`add` 弹出新建菜单。操作标签只接受纯文本，不能放在分组内。账户按钮根据登录状态打开登录或退出对话框。新增操作始终受系统权限控制。
+上面八个操作在 v1 和 v2 中均可用。v2 还支持 `search` 聚焦搜索框、`toggle-dark` 切换明暗模式、`add` 弹出新建菜单。`index.html` 中的操作标签只接受纯文本，不能放在分组内。账户按钮根据登录状态打开登录或退出对话框。新增操作始终受系统权限控制。
+
+## 组件 HTML 模板
+
+在 v2 主题的 ZIP 根目录添加 `components/`，只放需要改动的文件。每个文件是一个 HTML 片段。省略文件就沿用该组件的默认结构，已有 CSS 仍然生效。示例见[像素背包的六个模板](../themes/pixel/components/)。
+
+| 可选文件 | 替换范围 |
+| --- | --- |
+| `components/dock.html` | `.ls-dock` 内部的按钮排列、分组、图标和文字 |
+| `components/context-menu.html` | 页面、分类和书签右键菜单，也用于「···」按钮 |
+| `components/category-menu.html` | 分类快速跳转菜单 |
+| `components/sort-menu.html` | 排序菜单 |
+| `components/add-menu.html` | 新建菜单 |
+| `components/toast.html` | `.ls-toast` 内部的成功提示 |
+
+模板与首页共用 `style.css`、Tailwind 类、站点名称和描述、时间占位符以及明暗模式等动态属性。组件内可用 `<ls-if name="admin">` 和 `<ls-if name="dark">`。所有插值只输出文本。系统负责外层容器、定位、焦点、键盘交互和操作权限。
+
+### 导航模板
+
+使用 `dock.html` 时，在 `index.html` 中保留一个 `<ls-dock></ls-dock>`。下例将操作分成两组。模板需提供一个不受条件限制的 `settings` 操作。没有列出的按钮不会自动补上。
+
+```html
+<div class="flex gap-1">
+  <ls-action name="all"><ls-icon name="home"></ls-icon></ls-action>
+  <ls-action name="starred"><ls-icon name="star"></ls-icon></ls-action>
+  <ls-action name="categories"></ls-action>
+</div>
+<span class="ls-dock-divider"></span>
+<div class="flex gap-1">
+  <ls-action name="search"></ls-action>
+  <ls-action name="sort"></ls-action>
+  <ls-action name="toggle-dark"></ls-action>
+  <ls-action name="settings"><ls-icon></ls-icon></ls-action>
+</div>
+```
+
+- `ls-action` 会生成带有系统事件和可访问名称的按钮。留空时显示对应图标，也可放入普通元素、`{{ action.label }}`、`ls-icon` 和 `ls-if`。按钮不能嵌套。显示较长文字时请给按钮设置合适的宽度。
+- `ls-icon` 在按钮内可省略名称，自动跟随操作和登录、明暗状态。显式名称可以是任一导航操作名或 `home`、`star`、`check`。图标标签内部留空。
+- 在操作内用 `<ls-if name="active">✓</ls-if>` 表示选中状态。需要时可使用 `data-active` 或 `aria-expanded` 设计样式。
+
+### 菜单模板
+
+四种菜单文件共用下列语法。每个文件必须有且仅有一个位于条件外的 `ls-menu-items`，内部必须保留不受条件限制的 `{{ item.label }}`。系统按当前权限生成按钮和分隔线。模板只能布置每个按钮的内容，不能添加、删除或重排操作。
+
+```html
+<header class="ls-menu-title">{{ menu.title }}</header>
+<ls-menu-items class="gap-3">
+  <ls-menu-icon></ls-menu-icon>
+  <span class="ls-menu-label">{{ item.label }}</span>
+  <ls-if name="has-count" class="ls-menu-count">{{ item.count }}</ls-if>
+  <ls-if name="active" class="ml-auto">✓</ls-if>
+  <ls-if name="danger" class="ml-auto">!</ls-if>
+</ls-menu-items>
+```
+
+`{{ menu.title }}` 显示书签名、分类名或当前菜单标题。`ls-menu-items` 的类名会加到每个 `.ls-menu-item` 按钮上。`ls-menu-icon` 显示系统提供的图标。`item.count` 仅在分类跳转项中提供，计数为零时 `has-count` 依然成立。`active` 对应当前排序、星标、置顶或深色模式，`danger` 标记删除操作。
+
+### 成功提示模板
+
+`toast.html` 必须在条件外保留 `{{ toast.message }}`。提示的显示时长由系统控制。错误信息和确认弹窗仍在主页面中显示。
+
+```html
+<div class="flex items-center gap-2">
+  <ls-icon name="check"></ls-icon>
+  <strong>{{ toast.message }}</strong>
+</div>
+```
 
 ## 组件样式 API
 
@@ -244,10 +312,10 @@ v1 和 v2 都可直接在 `index.html` 和 `style.css` 中引用。预览和应�
 
 ## 文件及权限
 
-- 普通 HTML 标签支持 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。仅允许 class 属性，ls-action 和 ls-if 可额外使用 name。
+- 普通 HTML 标签支持 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。仅允许 class 属性，ls-action、ls-if 和组件内的 ls-icon 可额外使用 name。
 - class 支持英文字母、数字、下划线、冒号、点、斜线和连字符。支持 `sm:`、`md:`、`hover:` 等常规变体。最多 400 个不同类，每个类不超过 96 个字符，不支持方括号任意值。自定义规则请写入 style.css。主题不依赖外部 Tailwind 服务。
 - 可选 `assets/` 下的 PNG、JPG、WebP 和 WOFF2，通过 CSS 的 `url(assets/bg.webp)` 引用。文件名用英文字母、数字、下划线、短横线和小写扩展名。不要嵌套目录。样式不支持反斜杠转义、@import、image-set 或外部资源。
-- ZIP 上限 1 MiB，总解压大小上限 3 MiB，最多 40 个条目，每个文本文件上限 64 KiB。模板最多 200 个元素，嵌套最多 20 层。禁止脚本文件、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
+- ZIP 上限 1 MiB，总解压大小上限 3 MiB，最多 40 个条目，每个文本文件上限 64 KiB。每份模板最多 200 个元素，嵌套最多 20 层。首页和组件共用 400 个不同类的限额。禁止脚本文件、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
 - 当前浏览器保留最近应用的一份自定义包，应用新的自定义包会替换旧包。预览不替换旧包。书签操作会使用真实数据，取消预览不会撤销书签操作。
 
 ## 主题缓存

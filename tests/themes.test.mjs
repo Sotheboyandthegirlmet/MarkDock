@@ -13,7 +13,8 @@ process.env.MARKDOCK_THEME_CSS = readFileSync(require.resolve("tailwindcss/theme
 const example = readFileSync("public/themes/pixel.zip");
 const files = unzipSync(example);
 const html = new TextDecoder().decode(files["index.html"]);
-const pack = (updates) => zipSync({ ...files, ...updates });
+const basic = Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith("components/")));
+const pack = (updates) => zipSync({ ...basic, ...updates });
 const template = (content) => pack({ "index.html": strToU8(content) });
 
 test("启动背景只接受六位十六进制颜色，兼容未配置的 v1 包", () => {
@@ -74,11 +75,14 @@ test("启动超时解除遮挡，正常挂载后不会误触发超时", () => {
 
 test("像素主题示例与源码一致，支持本地 Tailwind 和可选系统导航", async () => {
   const assets = readdirSync("themes/pixel/assets").map((file) => "assets/" + file);
-  for (const name of ["theme.json", "index.html", "style.css", ...assets])
+  const components = readdirSync("themes/pixel/components").map((file) => "components/" + file);
+  for (const name of ["theme.json", "index.html", "style.css", ...assets, ...components])
     assert.deepEqual(Buffer.from(files[name]), readFileSync("themes/pixel/" + name));
   const theme = await parseTheme(example);
   assert.equal(theme.dock, true);
   assert.equal(theme.apiVersion, 2);
+  assert.equal(Object.keys(theme.components).length, 6);
+  assert.equal(theme.components.dock.querySelectorAll("ls-action").length, 9);
   assert.equal(theme.pixelChrome, false);
   assert.match(theme.css, /\.ls-dock-icon/);
   assert.match(theme.css, /\.ls-context-menu/);
@@ -88,6 +92,47 @@ test("像素主题示例与源码一致，支持本地 Tailwind 和可选系统�
   const custom = html.replace("<ls-dock></ls-dock>", '<ls-action name="settings">外观</ls-action>');
   assert.equal((await parseTheme(template(custom))).dock, false);
   await assert.rejects(parseTheme(template(html.replace("<ls-dock></ls-dock>", ""))), /settings/);
+});
+test("v2 支持按需替换组件，组件类名参与 Tailwind 编译", async () => {
+  const theme = await parseTheme(pack({
+    "components/": new Uint8Array(),
+    "components/toast.html": strToU8('<strong class="tracking-widest">{{ toast.message }}</strong>'),
+  }));
+  assert.deepEqual(Object.keys(theme.components), ["toast"]);
+  assert.match(theme.css, /\.tracking-widest/);
+  assert.deepEqual((await parseTheme(pack({}))).components, {});
+  await assert.rejects(parseTheme(pack({
+    "theme.json": strToU8('{"apiVersion":1,"name":"legacy"}'),
+    "components/toast.html": strToU8("{{ toast.message }}"),
+  })), /apiVersion 2/);
+});
+test("组件必须保留设置、可见的菜单项名称和提示内容，禁止注入额外操作", async () => {
+  const settings = '<ls-action name="settings"></ls-action>';
+  const menu = "<ls-menu-items>{{ item.label }}</ls-menu-items>";
+  for (const [key, content] of [
+    ["dock", '<ls-if name="admin">' + settings + "</ls-if>"],
+    ["dock", settings + '<ls-action name="delete"></ls-action>'],
+    ["dock", '<ls-action name="all">' + settings + "</ls-action>"],
+    ["dock", settings + '<ls-icon name="unknown"></ls-icon>'],
+    ["dock", settings + '<span onclick="run()">x</span>'],
+    ["context-menu", menu + settings],
+    ["context-menu", menu + menu],
+    ["context-menu", '<ls-if name="admin">' + menu + "</ls-if>"],
+    ["sort-menu", "<ls-menu-items>{{ item.count }}</ls-menu-items>"],
+    ["category-menu", '<ls-menu-items><ls-if name="active">{{ item.label }}</ls-if></ls-menu-items>'],
+    ["add-menu", "<ls-menu-icon></ls-menu-icon>" + menu],
+    ["toast", "<script></script>{{ toast.message }}"],
+    ["toast", "固定文本"],
+    ["toast", "<ls-groups></ls-groups>{{ toast.message }}"],
+  ]) {
+    const file = "components/" + key + ".html";
+    await assert.rejects(parseTheme(pack({ [file]: strToU8(content) })), (error) => error.message.includes(file));
+  }
+  await assert.rejects(parseTheme(pack({ "components/login.html": strToU8("x") })), /不支持的文件/);
+  await assert.rejects(parseTheme(pack({
+    "index.html": strToU8(html.replace("<ls-dock></ls-dock>", settings)),
+    "components/dock.html": strToU8(settings),
+  })), /保留 ls-dock/);
 });
 test("v1 保留原有像素系统样式和操作白名单", async () => {
   for (const chrome of [undefined, "other", ["pixel"], "pixel"]) {

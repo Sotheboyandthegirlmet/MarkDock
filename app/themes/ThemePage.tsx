@@ -5,14 +5,26 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Bookmark, Category, Site } from "../model";
-import type { Theme } from "./template";
+import type { ComponentName, Theme } from "./template";
 import { createThemeClock, mountDynamicTheme } from "./dynamic";
 import { finishThemeStartup } from "./startup";
 import { SortArea, SortableCard } from "../SortList";
-import { actionProps, type Actions } from "../Dock";
+import { actionProps, commandIcon, dockCommands, type Actions } from "../Dock";
+import type { MenuItem } from "../ContextMenu";
 import { componentStyles } from "./componentStyles";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
+type ComponentData = {
+  message?: string;
+  title?: string;
+  rows?: (content: (item: MenuItem) => ReactNode, className: string) => ReactNode;
+  item?: MenuItem;
+  action?: keyof ReturnType<typeof dockCommands>;
+};
+export type RenderComponent = (name: ComponentName, data?: ComponentData) => ReactNode;
+
+type RenderScope = { group?: Group; book?: Bookmark; data?: ComponentData };
+
 type Props = {
   theme: Theme;
   site: Site;
@@ -26,7 +38,7 @@ type Props = {
   query: string;
   setQuery: (value: string) => void;
   actions: Actions;
-  controls: ReactNode;
+  controls: ((render: RenderComponent) => ReactNode) | null;
   preview: boolean;
   menu: (event: MouseEvent, cat?: Category, book?: Bookmark) => void;
   toggle: (cat: Category) => void;
@@ -60,13 +72,20 @@ export default function ThemePage(props: Props) {
   const clock = useMemo(createThemeClock, [theme]);
   useLayoutEffect(() => {
     if (!page.current) return;
-    const cleanup = mountDynamicTheme(page.current, clock, theme.root.textContent ?? "", theme.css);
+    const text = [theme.root, ...Object.values(theme.components)].map((root) => root.textContent).join("\n");
+    const cleanup = mountDynamicTheme(page.current, clock, text, theme.css);
     // The iframe load event only signals an empty shell. Wait for the portal and its styles.
     finishThemeStartup();
     return cleanup;
   }, [body, clock, theme]);
 
-  function render(parent: ParentNode, group?: Group, book?: Bookmark): ReactNode {
+  const commands = dockCommands(props.actions);
+  const renderComponent: RenderComponent = (name, data = {}) => {
+    const root = theme.components[name];
+    return root ? render(root, { data }) : null;
+  };
+  function render(parent: ParentNode, scope: RenderScope = {}): ReactNode {
+    const { group, book, data } = scope;
     return Array.from(parent.childNodes, (node, i): ReactNode => {
       const c = group?.cat;
       if (node.nodeType === 3) {
@@ -79,6 +98,13 @@ export default function ThemePage(props: Props) {
           ["count", String(group?.items.length ?? 0)],
           ["description", !book || !props.descriptions ? "" : book.url ? book.description : "需要密码访问"],
         ]);
+        if (data) {
+          fields.set("menu.title", data.title);
+          fields.set("item.label", data.item?.label);
+          fields.set("item.count", data.item?.count?.toString());
+          fields.set("toast.message", data.message);
+          if (data.action) fields.set("action.label", commands[data.action].label);
+        }
         return text.split(/{{\s*([\w.]+)\s*}}/g).map((part, index) => {
           if (index % 2 === 0) return part;
           if (clock.read(part) !== undefined) return <ClockValue key={index} clock={clock} field={part} />;
@@ -107,7 +133,34 @@ export default function ThemePage(props: Props) {
               onChange={(e) => props.setQuery(e.target.value)}
             />
           );
-        case "ls-action":
+        case "ls-menu-items":
+          return data?.rows?.((item) => render(el, { data: { ...data, item } }), className);
+        case "ls-menu-icon":
+          return <span key={i} className={("ls-menu-icon " + className).trim()}>{data?.item?.icon}</span>;
+        case "ls-icon":
+          return (
+            <span key={i} aria-hidden="true" className={((data?.action ? "ls-dock-icon " : "ls-icon ") + className).trim()}>
+              {commandIcon(commands, name || data?.action)}
+            </span>
+          );
+        case "ls-action": {
+          if (data) {
+            const action = name as keyof typeof commands;
+            const label = commands[action].label;
+            return (
+              <button
+                key={i}
+                className={("ls-dock-item ls-action " + className).trim()}
+                aria-label={label}
+                data-label={label}
+                {...actionProps(props.actions, name)}
+              >
+                {el.children.length || el.textContent?.trim()
+                  ? render(el, { data: { ...data, action } })
+                  : <span className="ls-dock-icon">{commandIcon(commands, name)}</span>}
+              </button>
+            );
+          }
           return (
             <button
               key={i}
@@ -117,9 +170,14 @@ export default function ThemePage(props: Props) {
               {el.textContent || name}
             </button>
           );
+        }
         case "ls-if": {
           const visible = {
             admin,
+            dark: props.dark,
+            active: data?.action ? actionProps(props.actions, data.action)["data-active"] : data?.item?.active,
+            danger: data?.item?.danger,
+            "has-count": data?.item?.count !== undefined,
             pinned: c?.id === 0,
             starred: book?.starred,
             locked: book?.access === "password",
@@ -127,7 +185,7 @@ export default function ThemePage(props: Props) {
           };
           return visible[name as keyof typeof visible] ? (
             <span key={i} className={className}>
-              {render(el, group, book)}
+              {render(el, scope)}
             </span>
           ) : null;
         }
@@ -140,7 +198,7 @@ export default function ThemePage(props: Props) {
                 data-pinned={g.cat.id === 0}
                 className={"ls-group " + className}
               >
-                {render(el, g)}
+                {render(el, { group: g })}
               </section>
             ))
           ) : (
@@ -152,7 +210,7 @@ export default function ThemePage(props: Props) {
           return c && group ? (
             <div key={i} onContextMenu={(e) => menu(e, c)}>
               <button className={className} aria-expanded={!group.hidden} onClick={() => props.toggle(c)}>
-                {el.textContent ? render(el, group) : c.name}
+                {el.textContent ? render(el, scope) : c.name}
               </button>
               <button className="ls-group-menu" aria-label={"管理" + c.name} onClick={(e) => menu(e, c)}>
                 ···
@@ -170,7 +228,7 @@ export default function ThemePage(props: Props) {
                   aria-label={item.name}
                   onClick={() => props.openBook(item)}
                 >
-                  {render(el, group, item)}
+                  {render(el, { group, book: item })}
                 </button>
                 <button className="ls-menu" aria-label={"书签操作 " + item.name} onClick={show}>
                   ···
@@ -209,7 +267,7 @@ export default function ThemePage(props: Props) {
         case "hr":
           return createElement(tag, { key: i, className });
         default:
-          return createElement(tag, { key: i, className }, render(el, group, book));
+          return createElement(tag, { key: i, className }, render(el, scope));
       }
     });
   }
@@ -248,7 +306,7 @@ export default function ThemePage(props: Props) {
           >
             <style>{defaults + theme.css}</style>
             {render(theme.root)}
-            {props.controls}
+            {props.controls?.(renderComponent)}
           </div>,
           body,
         )}

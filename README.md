@@ -123,6 +123,8 @@ docker compose up -d --no-build --pull never
 
 使用 `"apiVersion": 2` 可通过[组件样式 API](docs/THEME.md#组件样式-api)设计浮动导航、右键菜单、分类跳转、排序、新建菜单和成功提示。预览条可上下换位。登录、设置和删除确认等弹窗保留在主页面。已有 v1 主题无需修改。
 
+需要调整结构时，可在 ZIP 的 `components/` 目录按需添加[组件 HTML 模板](docs/THEME.md#组件-html-模板)。例如只添加 `dock.html` 就能重新排列导航按钮，其余组件继续使用默认结构。右键菜单可重新布置每项的图标和文字，操作内容和权限由系统决定。六种模板的完整示例见[像素背包](themes/pixel/components/)。
+
 主题可以用 `{{ time.seconds }}` 显示实时时钟，用 `[data-period="night"]` 切换夜间配色，或用 `var(--day-progress)` 计算太阳位置。时间取自访问者的浏览器。指针、视口和滚动进度也可直接用于 CSS。
 
 刷新时，已启用的主题会先显示[启动背景](docs/THEME.md#最小主题)，等内容就绪后再显示页面。恢复失败或超过 10 秒时，本次访问会回退到 Linear，保留已导入的主题包。

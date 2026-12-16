@@ -1,7 +1,7 @@
 {
   "apiVersion": 2,
   "name": "像素背包",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "startup": {
     "background": "#1b1d43"
   },

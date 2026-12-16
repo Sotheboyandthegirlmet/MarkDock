@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from "react";
 import {
-  ArrowUpDown, Bookmark, Folders, LayoutGrid, List, LogOut, Moon, Plus,
+  ArrowUpDown, Bookmark, Check, FolderPlus, Folders, House, LayoutGrid, List, LogOut, Moon, Plus,
   Search, Settings2, Star, Sun, UserRound,
 } from "lucide-react";
 import type { Menu } from "./ContextMenu";
@@ -9,6 +9,7 @@ export type Actions = {
   run: (name: string, event: MouseEvent) => void;
   filter: string | number;
   sort: string;
+  sortLabel: string;
   admin: boolean;
   dark: boolean;
   menu?: Menu["kind"];
@@ -32,16 +33,42 @@ export function actionProps(actions: Actions, name: string) {
   };
 }
 
+export function dockCommands(actions: Actions, layout?: string) {
+  return {
+    all: { icon: Bookmark, label: "全部书签" },
+    starred: { icon: Star, label: "星标书签" },
+    categories: { icon: Folders, label: "分类快速跳转" },
+    search: { icon: Search, label: "搜索书签" },
+    sort: { icon: ArrowUpDown, label: "排序 · " + actions.sortLabel },
+    add: { icon: Plus, label: "新建" },
+    "add-bookmark": { icon: Plus, label: "新增书签" },
+    "add-category": { icon: FolderPlus, label: "新增分类" },
+    "toggle-dark": { icon: actions.dark ? Sun : Moon, label: "切换明暗模式" },
+    settings: { icon: Settings2, label: "外观设置" },
+    login: { icon: actions.admin ? LogOut : UserRound, label: actions.admin ? "退出登录" : "管理员登录" },
+    layout: { icon: layout === "grid" ? List : LayoutGrid, label: layout === "grid" ? "紧凑列表" : "卡片布局" },
+  };
+}
+
+export function commandIcon(commands: ReturnType<typeof dockCommands>, name?: string) {
+  if (!name) return null;
+  const Icon = name === "home" ? House : name === "star" ? Star : name === "check" ? Check :
+    commands[name as keyof typeof commands]?.icon;
+  return Icon ? <Icon /> : null;
+}
+
 type Props = {
   actions: Actions;
-  sortLabel: string;
   layout?: string;
   dockClass?: string;
+  content?: ReactNode;
 };
 
-export default function Dock({ actions, sortLabel, layout, dockClass }: Props) {
+export default function Dock({ actions, layout, dockClass, content }: Props) {
   const themed = dockClass !== undefined;
-  function button(name: string, icon: ReactNode, label: string, hint = label) {
+  const commands = dockCommands(actions, layout);
+  function button(name: keyof typeof commands) {
+    const { icon: Icon, label } = commands[name];
     const props = actionProps(actions, name);
     const selected = props["data-active"] && name !== "toggle-dark";
     const legacy = name === "add" ? "create" : selected ? "selected" : "";
@@ -49,32 +76,36 @@ export default function Dock({ actions, sortLabel, layout, dockClass }: Props) {
       <button
         {...props}
         aria-label={label}
-        data-label={hint}
+        data-label={name === "add" ? "新建书签或分类" : label}
         className={themed ? "ls-dock-item" : legacy}
       >
         {themed ? (
           <>
-            <span className="ls-dock-icon">{icon}</span>
+            <span className="ls-dock-icon"><Icon /></span>
             <span className="ls-dock-label">{label}</span>
           </>
-        ) : icon}
+        ) : <Icon />}
       </button>
     );
   }
   return (
     <div className={themed ? ("ls-dock " + dockClass).trim() : "dock"} role="navigation" aria-label="浮动导航">
-      {button("all", <Bookmark />, "全部书签")}
-      {button("starred", <Star />, "星标书签")}
-      {button("categories", <Folders />, "分类快速跳转")}
-      {button("search", <Search />, "搜索书签")}
-      <span className="ls-dock-divider" />
-      {button("sort", <ArrowUpDown />, "排序 · " + sortLabel)}
-      {button("add", <Plus />, "新建", "新建书签或分类")}
-      {layout && button("layout", layout === "grid" ? <List /> : <LayoutGrid />, layout === "grid" ? "紧凑列表" : "卡片布局")}
-      <span className="ls-dock-divider" />
-      {button("toggle-dark", actions.dark ? <Sun /> : <Moon />, "切换明暗模式")}
-      {button("settings", <Settings2 />, "外观设置")}
-      {button("login", actions.admin ? <LogOut /> : <UserRound />, actions.admin ? "退出登录" : "管理员登录")}
+      {content ?? (
+        <>
+          {button("all")}
+          {button("starred")}
+          {button("categories")}
+          {button("search")}
+          <span className="ls-dock-divider" />
+          {button("sort")}
+          {button("add")}
+          {layout && button("layout")}
+          <span className="ls-dock-divider" />
+          {button("toggle-dark")}
+          {button("settings")}
+          {button("login")}
+        </>
+      )}
     </div>
   );
 }

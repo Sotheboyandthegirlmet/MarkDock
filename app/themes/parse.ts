@@ -1,6 +1,6 @@
 import { unzipSync } from "fflate";
 import { compile } from "tailwindcss";
-import { maxZip, parseTemplate, requireValid } from "./template.ts";
+import { componentNames, maxZip, parseTemplate, requireValid, type CompiledTheme } from "./template.ts";
 export { maxZip };
 
 const media = new Map([
@@ -26,11 +26,10 @@ export function unpack(bytes: Uint8Array) {
       seen.add(name);
       total += Math.max(originalSize, size);
       requireValid(total <= 3 * maxZip, "解压后不能超过 3 MiB");
-      if (name === "assets/") return false;
+      if (name === "assets/" || name === "components/") return false;
       requireValid(
-        /^(theme\.json|index\.html|style\.css|preview\.webp|assets\/[\w-]+\.(png|webp|jpg|woff2))$/.test(
-          name,
-        ),
+        /^(theme\.json|index\.html|style\.css|preview\.webp|assets\/[\w-]+\.(png|webp|jpg|woff2))$/.test(name) ||
+          componentNames.some((key) => name === "components/" + key + ".html"),
         "不支持的文件：" + name.slice(0, 80),
       );
       if (!name.startsWith("assets/") && name !== "preview.webp")
@@ -48,6 +47,13 @@ export function unpack(bytes: Uint8Array) {
       typeof meta.name === "string" && meta.name.trim() && meta.name.length <= 40,
     "请检查主题名和 apiVersion",
   );
+  const sources: CompiledTheme["sources"] = {};
+  for (const key of componentNames) {
+    const file = "components/" + key + ".html";
+    if (!files[file]) continue;
+    requireValid(meta.apiVersion === 2, "组件模板需要 apiVersion 2");
+    sources[key] = read(file);
+  }
   const css = read("style.css");
   requireValid(
     !/\\|@import|javascript\s*:|expression\s*\(|image-set\s*\(|<\/?style/i.test(css),
@@ -72,6 +78,7 @@ export function unpack(bytes: Uint8Array) {
     name: meta.name as string,
     pixelChrome: meta.apiVersion === 1 && meta.chrome === "pixel",
     background,
+    sources,
     style,
     html: read("index.html"),
   };
@@ -79,7 +86,7 @@ export function unpack(bytes: Uint8Array) {
 
 export async function parseTheme(bytes: Uint8Array) {
   const { style, ...compiled } = unpack(bytes);
-  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion);
+  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources);
   const tw = await compile(process.env.MARKDOCK_THEME_CSS! + "\n@tailwind utilities;");
   return { ...compiled, ...template, css: tw.build([...classes]) + "\n" + style };
 }
