@@ -1,0 +1,4 @@
+# The packaged theme is compared byte-for-byte with its source on all platforms.
+themes/pixel/**/*.html text eol=lf
+themes/pixel/**/*.css text eol=lf
+themes/pixel/**/*.json text eol=lf
