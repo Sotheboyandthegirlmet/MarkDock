@@ -1,10 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { Theme } from "./parse";
+import { activeKey, backgroundKey, finishThemeStartup, startupTimeout } from "./startup";
 
 const storageKey = "markdock.zip";
-const activeKey = "markdock.activeTheme";
 const pixel = "/themes/pixel.zip";
+
+function resetSelection() {
+  localStorage.removeItem(activeKey);
+  localStorage.removeItem("linkspace.activeTheme");
+  localStorage.removeItem(backgroundKey);
+}
 
 // Move existing browser preferences only after the new key is safely written.
 export function readPreference(key: string) {
@@ -23,11 +29,12 @@ export function readPreference(key: string) {
   return value;
 }
 
-async function read(source: string) {
+async function read(source: string, signal?: AbortSignal) {
   const { parseTheme } = await import("./parse");
+  signal?.throwIfAborted();
   let bytes: Uint8Array;
   if (source === pixel) {
-    const response = await fetch(pixel);
+    const response = await fetch(pixel, { signal });
     if (!response.ok) throw new Error("无法读取内置主题");
     bytes = new Uint8Array(await response.arrayBuffer());
   } else bytes = Uint8Array.from(atob(source), (ch) => ch.charCodeAt(0));
@@ -42,34 +49,45 @@ export function useTheme() {
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    function timeout() {
+      controller.abort();
+      setTheme(null);
+      setBusy(false);
+      setIssue("恢复主题超时，已使用 Linear");
+    }
     async function load() {
       try {
         const data = readPreference(storageKey);
         if (data) setSaved("已导入主题");
         if (new URLSearchParams(location.search).has("safe")) {
-          localStorage.removeItem(activeKey);
-          localStorage.removeItem("linkspace.activeTheme");
+          resetSelection();
+          finishThemeStartup();
           return;
         }
+        // Hydration itself may have taken longer than the startup deadline.
+        if (document.documentElement.dataset.themeLoading === "timeout") return timeout();
         const key = readPreference(activeKey);
-        if (!key) return;
+        if (key !== "pixel" && key !== "custom") return finishThemeStartup();
+        window.addEventListener(startupTimeout, timeout, { signal });
         setBusy(true);
-        const result = await read(key === "pixel" ? pixel : data || "");
-        if (!cancelled) {
+        const result = await read(key === "pixel" ? pixel : data || "", signal);
+        if (!signal.aborted) {
           setTheme(result.theme);
           if (key !== "pixel") setSaved(result.theme.name);
         }
       } catch {
-        if (!cancelled) setIssue("无法恢复主题，已使用 Linear");
+        if (!signal.aborted) {
+          finishThemeStartup();
+          setIssue("无法恢复主题，已使用 Linear");
+        }
       } finally {
-        if (!cancelled) setBusy(false);
+        if (!signal.aborted) setBusy(false);
       }
     }
     void load();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, []);
 
   async function inspect(input: "pixel" | "saved" | File, close: () => void) {
@@ -97,13 +115,21 @@ export function useTheme() {
     setIssue("");
     try {
       if (linear) {
-        localStorage.removeItem(activeKey);
+        resetSelection();
       } else if (preview) {
         if (preview.source !== pixel) {
           localStorage.setItem(storageKey, preview.source);
           setSaved(preview.theme.name);
         }
         localStorage.setItem(activeKey, preview.source === pixel ? "pixel" : "custom");
+        localStorage.removeItem(backgroundKey);
+        if (preview.source !== pixel && preview.theme.background) {
+          try {
+            localStorage.setItem(backgroundKey, preview.theme.background);
+          } catch {
+            // A full store should not prevent using an already saved theme.
+          }
+        }
       }
     } catch {
       setIssue("浏览器无法保存主题，请检查可用空间或存储设置");

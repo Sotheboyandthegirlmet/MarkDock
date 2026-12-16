@@ -4,7 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { zipSync, unzipSync, strToU8 } from "fflate";
 import { JSDOM } from "jsdom";
-import { parseTheme, maxZip } from "../app/themes/parse.ts";
+import { parseTheme, unpack, maxZip } from "../app/themes/parse.ts";
+import { finishThemeStartup, startupScript, startupTimeout } from "../app/themes/startup.ts";
 
 global.document = new JSDOM("").window.document;
 const require = createRequire(import.meta.url);
@@ -14,6 +15,62 @@ const files = unzipSync(example);
 const html = new TextDecoder().decode(files["index.html"]);
 const pack = (updates) => zipSync({ ...files, ...updates });
 const template = (content) => pack({ "index.html": strToU8(content) });
+
+test("启动背景只接受六位十六进制颜色，兼容未配置的 v1 包", () => {
+  for (const background of ["#aB00ff", "#fff", ["#123456"], "url(assets/star.png)", undefined]) {
+    const meta = { name: "测试", apiVersion: 1, startup: { background } };
+    const theme = unpack(pack({ "theme.json": strToU8(JSON.stringify(meta)) }));
+    assert.equal(theme.background, background === "#aB00ff" ? background : undefined);
+  }
+  const legacy = strToU8(JSON.stringify({ name: "旧版", apiVersion: 1 }));
+  assert.equal(unpack(pack({ "theme.json": legacy })).background, undefined);
+});
+
+function boot(values, search = "") {
+  const { window } = new JSDOM("", { url: "https://test.local/" + search, runScripts: "outside-only" });
+  for (const [key, value] of Object.entries(values)) window.localStorage.setItem(key, value);
+  let expire;
+  window.setTimeout = (callback) => {
+    expire = callback;
+  };
+  window.eval(startupScript);
+  return { window, root: window.document.documentElement, expire };
+}
+
+test("Linear、未知主题和安全模式直接显示首页，旧像素主题与自定义主题提前设色", () => {
+  const pixel = { "linkspace.activeTheme": "pixel" };
+  for (const { root, expire } of [boot({}), boot({ "markdock.activeTheme": "unknown" }), boot(pixel, "?safe=1")]) {
+    assert.equal(root.dataset.themeLoading, undefined);
+    assert.equal(expire, undefined);
+  }
+  const custom = { "markdock.activeTheme": "custom", "markdock.themeBackground": "#306090" };
+  for (const [values, expected] of [
+    [pixel, unpack(example).background],
+    [custom, "#306090"],
+    [{ ...custom, "markdock.themeBackground": "url(bad)", markdock: '{"dark":true}' }, "#151619"],
+  ]) {
+    const { root } = boot(values);
+    assert.equal(root.dataset.themeLoading, "pending");
+    assert.equal(root.style.getPropertyValue("--theme-background"), expected);
+  }
+});
+
+test("启动超时解除遮挡，正常挂载后不会误触发超时", () => {
+  for (const ready of [false, true]) {
+    const { window, root, expire } = boot({ "markdock.activeTheme": "pixel" });
+    let timedOut = false;
+    window.addEventListener(startupTimeout, () => {
+      timedOut = true;
+    });
+    if (ready) {
+      finishThemeStartup(root);
+      assert.equal(root.style.getPropertyValue("--theme-background"), "");
+    }
+    expire();
+    assert.equal(root.dataset.themeLoading, ready ? undefined : "timeout");
+    assert.equal(timedOut, !ready);
+  }
+});
 
 test("像素主题示例与源码一致，支持本地 Tailwind 和可选系统导航", async () => {
   const assets = readdirSync("themes/pixel/assets").map((file) => "assets/" + file);

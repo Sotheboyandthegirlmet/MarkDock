@@ -3,5 +3,6 @@
   "name": "像素背包",
   "version": "2.0.1",
   "chrome": "pixel",
+  "startup": { "background": "#1b1d43" },
   "author": "MarkDock"
 }

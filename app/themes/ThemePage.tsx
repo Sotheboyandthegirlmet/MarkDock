@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import type { Bookmark, Category, Site } from "../model";
 import type { Theme } from "./parse";
 import { createThemeClock, mountDynamicTheme } from "./dynamic";
+import { finishThemeStartup } from "./startup";
 import { SortArea, SortableCard } from "../SortList";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
@@ -54,7 +55,11 @@ export default function ThemePage(props: Props) {
   const page = useRef<HTMLDivElement>(null);
   const clock = useMemo(createThemeClock, [theme]);
   useLayoutEffect(() => {
-    if (page.current) return mountDynamicTheme(page.current, clock, theme.root.textContent ?? "", theme.css);
+    if (!page.current) return;
+    const cleanup = mountDynamicTheme(page.current, clock, theme.root.textContent ?? "", theme.css);
+    // The iframe load event only signals an empty shell. Wait for the portal and its styles.
+    finishThemeStartup();
+    return cleanup;
   }, [body, clock, theme]);
 
   function render(parent: ParentNode, group?: Group, book?: Bookmark): ReactNode {
@@ -207,6 +212,7 @@ export default function ThemePage(props: Props) {
     <>
       <iframe
         className="themeFrame"
+        style={!body ? { backgroundColor: theme.background } : undefined}
         title={theme.name}
         sandbox="allow-same-origin"
         srcDoc={shell}

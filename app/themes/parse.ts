@@ -74,11 +74,19 @@ export function unpack(bytes: Uint8Array) {
     requireValid(expanded <= 6 * maxZip, "样式中的资源引用过多");
     return 'url("' + data + '")';
   });
-  return { name: meta.name as string, pixelChrome: meta.chrome === "pixel", style, html: read("index.html") };
+  const color = meta.startup?.background;
+  const background = typeof color === "string" && /^#[\da-f]{6}$/i.test(color) ? color : undefined;
+  return {
+    name: meta.name as string,
+    pixelChrome: meta.chrome === "pixel",
+    background,
+    style,
+    html: read("index.html"),
+  };
 }
 
 export async function parseTheme(bytes: Uint8Array) {
-  const { name, pixelChrome, style, html } = unpack(bytes);
+  const { name, pixelChrome, background, style, html } = unpack(bytes);
   // Read an inert template. Only the allowlisted fields below are used to create React elements.
   const template = document.implementation.createHTMLDocument().createElement("template");
   template.innerHTML = html;
@@ -134,6 +142,6 @@ export async function parseTheme(bytes: Uint8Array) {
     "自定义导航必须提供 settings 操作",
   );
   const tw = await compile(process.env.MARKDOCK_THEME_CSS! + "\n@tailwind utilities;");
-  return { name, root, dock, pixelChrome, css: tw.build([...classes]) + "\n" + style };
+  return { name, root, dock, pixelChrome, background, css: tw.build([...classes]) + "\n" + style };
 }
 export type Theme = Awaited<ReturnType<typeof parseTheme>>;
