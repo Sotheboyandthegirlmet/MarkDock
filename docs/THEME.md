@@ -6,6 +6,8 @@
 
 > 请根据随附的 MarkDock 主题规范 v1 制作一套原创导航主题。使用 HTML 片段、下文给出的 ls 组件和 Tailwind 4 常规类，补充本地 CSS。兼顾窄屏、键盘、长标题和密码书签。保留搜索、分类、右键菜单、排序手柄和设置入口。禁止 JavaScript、事件属性、外部请求和 CDN。输出 theme.json、index.html 和 style.css，并将这些文件直接放在 ZIP 根目录。风格要求由我另行提供。
 
+> 按需使用下文的动态主题 API。在文本中放置时间占位符，在 CSS 中读取 .ls-page 的数据属性和变量。为动态装饰保留静态回退，尊重减少动态效果偏好。
+
 ## 最小主题
 
 **theme.json** 使用 UTF-8 编码。名称不超过 40 个字符。
@@ -49,7 +51,9 @@ body { background: #eef6f3; color: #21433c }
 
 ## 导航选择
 
-包含 `<ls-dock></ls-dock>` 会启用固定在主页面底部的系统导航栏，主题 CSS 无法修改它。完全自定义导航时，去掉该标签，并在循环及条件外放置 `settings` 操作。示例导航如下。
+包含 `<ls-dock></ls-dock>` 会启用固定在主页面底部的系统导航栏。外观设置在底栏内，右上角不会重复显示。系统导航、右键菜单、预览条和弹窗由主页面渲染，主题 CSS 无法直接修改。可在 `theme.json` 中加入 `"chrome": "pixel"` 选用内置像素风控件。省略或填入未知值时使用默认样式。
+
+完全自定义导航时，去掉该标签，并在循环及条件外放置 `settings` 操作。示例导航如下。
 
 ```html
 <nav class="flex flex-wrap gap-4">
@@ -78,6 +82,97 @@ body { background: #eef6f3; color: #21433c }
 | `ls-if` | name 可取 admin、pinned、starred、locked、private。条件成立时显示内部内容。搜索、分组、分类、书签循环和系统导航不能放在条件里 |
 
 `{{ site.name }}` 和 `{{ site.description }}` 分别读取管理员在「站点设置」中保存的名称和描述。占位符只输出文本，不支持表达式或属性插值。请让 .ls-menu、.ls-group-menu 和 .grip 保持可见可用。不要在主题中放置登录或密码输入框。密码书签解锁前不会提供真实描述或图标。
+
+## 动态主题 API
+
+沿用 `apiVersion: 1`，直接在 `index.html` 和 `style.css` 中引用即可。预览和应用时都会更新。时间来自访问者的本地时钟，时段按固定钟点划分，季节按北半球月份划分，不读取地理位置，也不计算实际日出日落。
+
+### 文本占位符
+
+放在普通元素的文本中，可以和站点名、书签字段混用。不要写到属性、样式或 `ls-action` 的按钮文字中。月、日、时、分、秒都会补足两位。
+
+| 占位符 | 示例或含义 |
+| --- | --- |
+| `{{ time }}`、`{{ time.seconds }}`、`{{ time12 }}` | `14:05`、`14:05:09`、`02:05 PM` |
+| `{{ hour }}`、`{{ hour12 }}`、`{{ minute }}`、`{{ second }}`、`{{ ampm }}` | `14`、`02`、`05`、`09`、`PM` |
+| `{{ date }}`、`{{ weekday }}` | `2026-12-16`、`星期三` |
+| `{{ year }}`、`{{ month }}`、`{{ day }}` | `2026`、`12`、`16` |
+| `{{ period }}`、`{{ season }}` | 与下表中的时段、季节英文值相同 |
+| `{{ greeting }}` | 早上好、下午好、晚上好、夜深了 |
+
+### CSS 数据属性
+
+系统将属性挂在模板外层的 `.ls-page`。在样式中写 `.ls-page[data-period="night"] .sky` 即可，无需在 HTML 里声明。要改变整页背景，给 `.ls-page` 设置 `min-height: 100dvh` 和背景色。数值属性使用十进制整数，不补零。
+
+| 属性 | 可选值或范围 |
+| --- | --- |
+| `data-period` | `morning` 06:00–11:59，`afternoon` 12:00–17:59，`evening` 18:00–21:59，`night` 22:00–次日 05:59 |
+| `data-season` | `spring` 3–5 月、`summer` 6–8 月、`autumn` 9–11 月、`winter` 12–次年 2 月 |
+| `data-ampm` | `AM` 或 `PM` |
+| `data-month`、`data-day`、`data-weekday` | 1–12、1–31、1（周一）至 7（周日） |
+| `data-weekend` | 周六、周日为 `true`，其余为 `false` |
+| `data-hour`、`data-minute`、`data-second` | 0–23、0–59、0–59 |
+| `data-pointer-inside` | 主指针进入或操作主题时为 `true`，初始、离开或取消时为 `false` |
+| `data-orientation` | 视口宽度大于高度为 `landscape`，否则为 `portrait` |
+| `data-scrolled` | 页面向下滚动后为 `true`，顶部为 `false` |
+
+### CSS 数值变量
+
+以下变量从 `.ls-page` 向内继承，均为无单位数字。使用 `var(--变量名, 回退值)` 读取。像素值需乘以 `1px`，比例可乘以 `100%`。现有 `--accent` 和 `data-dark` 仍可使用。
+
+| 变量 | 范围及单位 |
+| --- | --- |
+| `--year`、`--month`、`--day`、`--weekday` | 年、月、日、星期（周一为 1） |
+| `--day-of-year`、`--days-in-month`、`--days-in-year` | 年内第几天（从 1 开始）、当月天数、当年天数，含闰日 |
+| `--hour`、`--hour12`、`--minute`、`--second` | 0–23、1–12、0–59、0–59 |
+| `--minute-progress`、`--hour-progress`、`--day-progress` | 当前分钟、小时、一天已过的比例。正午的 `--day-progress` 为 0.5 |
+| `--week-progress`、`--month-progress`、`--year-progress` | 从周一、月初、年初的本地零点开始计算的比例 |
+| `--viewport-width`、`--viewport-height` | 主题 iframe 的视口宽高，单位为 CSS 像素 |
+| `--mouse-x`、`--mouse-y` | 主指针相对视口的横纵坐标，左上角为 0、0，右下角为 1、1 |
+| `--mouse-x-px`、`--mouse-y-px` | 同一位置的视口像素坐标，不含页面滚动距离 |
+| `--scroll-y`、`--scroll-max` | 页面当前和最大纵向滚动距离，单位为 CSS 像素 |
+| `--scroll-progress` | 页面从顶部到最底部为 0–1，无滚动空间时为 0。独立滚动容器不计入 |
+
+时间进度从 0 开始，小于 1，到达下一周期归零。按本地钟面计算，调整系统时间或进入夏令时会跟着跳变。使用秒或任一时间进度时每秒更新，其余时间字段按分钟更新。标签页隐藏时暂停时钟，重新可见时立即校时。
+
+系统按 CSS 中的 `var(--...)` 和 `[data-...]` 引用提供数据。指针和滚动事件每帧最多更新一次。鼠标、触控笔和触屏共用主指针坐标，初始及离开后回到视口中心。建议用 `transform` 制作视差，避免用滚动进度改变页面高度。
+
+### 动态示例
+
+把下面的片段放在最小主题的搜索框前，样式追加到 `style.css`。光点在 06:00–18:00 从左向右划过，进度条跟随页面滚动。
+
+```html
+<header class="sky">
+  <div class="sun"></div>
+  <strong>{{ greeting }}，{{ site.name }}</strong>
+  <p>{{ date }} · {{ weekday }} · {{ time.seconds }}</p>
+</header>
+```
+
+```css
+.sky {
+  position: relative; overflow: hidden; padding: 5rem 1.5rem 1.5rem;
+  color: white; background: linear-gradient(#304069, #15233f);
+}
+[data-period="morning"] .sky { background: linear-gradient(#e99768, #36466b) }
+[data-period="afternoon"] .sky { background: linear-gradient(#449bd5, #203967) }
+.sun {
+  --path: clamp(0, (var(--day-progress, .5) - .25) * 2, 1);
+  position: absolute; width: 24px; height: 24px; border-radius: 50%;
+  left: calc((100% - 24px) * var(--path));
+  top: calc(48px - sin(var(--path) * 180deg) * 36px);
+  background: #ffe49a; box-shadow: 0 0 24px #ffd578;
+}
+[data-period="evening"] .sun, [data-period="night"] .sun { display: none }
+.sky::after {
+  content: ""; position: fixed; inset: 0 0 auto; height: 3px;
+  background: var(--accent); transform-origin: left;
+  transform: scaleX(var(--scroll-progress, 0)); pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sun { transform: translateX(calc((var(--mouse-x, .5) - .5) * 10px)) }
+}
+```
 
 ## 文件及权限
 

@@ -1,38 +1,35 @@
-<main class="world mx-auto px-4 sm:px-8">
-  <header class="sky relative overflow-hidden">
-    <div class="moon"></div>
-    <div class="ridge far"></div>
-    <div class="ridge"></div>
-    <div class="relative flex flex-wrap items-center justify-between gap-5 px-5 sm:px-8">
-      <div>
-        <div class="hearts">♥ ♥ ♥ <span>LV. 01</span></div>
-        <h1>{{ site.name }}</h1>
-        <p class="tracking-widest text-xs">旅人的书签背包</p>
-      </div>
-      <ls-search class="search px-4 py-3"></ls-search>
-    </div>
-  </header>
-  <nav class="bar flex flex-wrap gap-2 items-center">
-    <ls-action name="all">▦ 全部</ls-action>
-    <ls-action name="starred">★ 星标</ls-action>
-    <ls-action name="categories">☰ 分类</ls-action>
-    <ls-action name="sort">⇅ 排序</ls-action>
-    <ls-action name="add-bookmark" class="gold">＋ 书签</ls-action>
-    <ls-action name="add-category">＋ 分类</ls-action>
-    <ls-action name="settings">外观</ls-action>
-    <ls-action name="login">账户</ls-action>
-  </nav>
-  <ls-groups class="mt-8">
-    <ls-category class="label">◆ {{ name }} · {{ count }}</ls-category>
-    <div class="inventory grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 mt-4">
-      <ls-bookmark class="slot flex flex-col items-center justify-center gap-3 p-3">
-        <ls-if name="starred" class="rare">★</ls-if>
+<div class="scene morning"></div>
+<div class="scene afternoon"></div>
+<div class="scene evening"></div>
+<div class="scene night"></div>
+<div class="valley">
+  <div class="orb sun"></div>
+  <div class="orb moon"></div>
+  <div class="sparks"></div>
+</div>
+<main class="world mx-auto">
+  <div class="brand">
+    <h1>{{ site.name }}</h1>
+  </div>
+  <p class="clock">{{ month }} 月 {{ day }} 日 <span>{{ weekday }}</span> <b>{{ time }}</b></p>
+  <div class="finder">
+    <ls-search class="search"></ls-search>
+    <span>Ctrl K</span>
+  </div>
+  <ls-groups class="chest">
+    <ls-category class="label">{{ name }} · {{ count }}</ls-category>
+    <div class="inventory grid grid-cols-2 lg:grid-cols-4">
+      <ls-bookmark class="slot">
         <ls-favicon class="gem"></ls-favicon>
-        <span class="truncate w-full font-bold">{{ name }}</span>
-        <ls-if name="locked" class="badge">需解锁</ls-if>
-        <ls-if name="private" class="badge">私有</ls-if>
-        <span class="tip">{{ description }}</span>
+        <span class="copy">
+          <strong>{{ name }}</strong>
+          <small>{{ description }}</small>
+        </span>
+        <ls-if name="starred" class="rare">★</ls-if>
+        <ls-if name="locked" class="badge">锁</ls-if>
+        <ls-if name="private" class="badge">私</ls-if>
       </ls-bookmark>
     </div>
   </ls-groups>
+  <ls-dock></ls-dock>
 </main>

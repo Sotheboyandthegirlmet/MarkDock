@@ -690,6 +690,7 @@ export default function Navigation({ initial }: { initial: Board }) {
         "app" + (theme ? " minimal themed" : prefs.classic ? (sidebar ? " toggled" : "") : " minimal")
       }
       data-dark={prefs.dark}
+      data-chrome={theme?.pixelChrome ? "pixel" : undefined}
       style={{ "--accent": prefs.accent } as React.CSSProperties}
     >
       <title>{site.title || site.name + " · 我的书签"}</title>
@@ -730,7 +731,7 @@ export default function Navigation({ initial }: { initial: Board }) {
               </button>
               {themes.issue && <p role="alert">{themes.issue}</p>}
             </div>
-          ) : (
+          ) : !theme.dock ? (
             <button
               className="themeExit"
               aria-label="系统外观设置"
@@ -739,7 +740,7 @@ export default function Navigation({ initial }: { initial: Board }) {
             >
               <Settings2 size={18} />
             </button>
-          )}
+          ) : null}
           {!modal && error && (
             <p className="toast" role="alert">
               {error}

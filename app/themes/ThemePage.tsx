@@ -1,8 +1,12 @@
 "use client";
-import { createElement, useState, type ReactNode, type RefObject, type MouseEvent } from "react";
+import {
+  createElement, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type ReactNode, type RefObject, type MouseEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Bookmark, Category, Site } from "../model";
 import type { Theme } from "./parse";
+import { createThemeClock, mountDynamicTheme } from "./dynamic";
 import { SortArea, SortableCard } from "../SortList";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
@@ -40,13 +44,25 @@ const base = `
   @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 `;
 
+function ClockValue({ clock, field }: { clock: ReturnType<typeof createThemeClock>; field: string }) {
+  return useSyncExternalStore(clock.subscribe, () => clock.read(field));
+}
+
 export default function ThemePage(props: Props) {
   const { theme, groups, menu, admin, query } = props;
   const [body, setBody] = useState<HTMLElement | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const clock = useMemo(createThemeClock, [theme]);
+  useLayoutEffect(() => {
+    if (page.current) return mountDynamicTheme(page.current, clock, theme.root.textContent ?? "", theme.css);
+  }, [body, clock, theme]);
+
   function render(parent: ParentNode, group?: Group, book?: Bookmark): ReactNode {
     return Array.from(parent.childNodes, (node, i): ReactNode => {
       const c = group?.cat;
       if (node.nodeType === 3) {
+        const text = node.textContent ?? "";
+        if (!text.includes("{{")) return text;
         const fields = new Map([
           ["site.name", props.site.name],
           ["site.description", props.site.description],
@@ -54,7 +70,11 @@ export default function ThemePage(props: Props) {
           ["count", String(group?.items.length ?? 0)],
           ["description", !book || !props.descriptions ? "" : book.url ? book.description : "需要密码访问"],
         ]);
-        return node.textContent?.replace(/{{\s*([\w.]+)\s*}}/g, (_, key) => fields.get(key) ?? "");
+        return text.split(/{{\s*([\w.]+)\s*}}/g).map((part, index) => {
+          if (index % 2 === 0) return part;
+          if (clock.read(part) !== undefined) return <ClockValue key={index} clock={clock} field={part} />;
+          return fields.get(part) ?? "";
+        });
       }
       if (node.nodeType !== 1) return null;
       const el = node as Element;
@@ -196,6 +216,7 @@ export default function ThemePage(props: Props) {
       {body &&
         createPortal(
           <div
+            ref={page}
             className="ls-page"
             data-dark={props.dark}
             style={{ "--accent": props.accent } as React.CSSProperties}

@@ -1,6 +1,7 @@
 {
   "apiVersion": 1,
   "name": "像素背包",
-  "version": "1.0.0",
+  "version": "2.0.1",
+  "chrome": "pixel",
   "author": "MarkDock"
 }
