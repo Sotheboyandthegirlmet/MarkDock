@@ -14,6 +14,7 @@ import type { MenuItem } from "../ContextMenu";
 import { componentStyles } from "./componentStyles";
 import { assetType } from "./assets";
 import type { NativeProps } from "./markup";
+import type { ThemeVariables } from "./tokens";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
 type ComponentData = {
@@ -35,6 +36,7 @@ type Props = {
   admin: boolean;
   dark: boolean;
   accent: string;
+  variables: ThemeVariables;
   descriptions: boolean;
   search: RefObject<HTMLInputElement | null>;
   query: string;
@@ -341,7 +343,8 @@ export default function ThemePage(props: Props) {
             ref={page}
             className="ls-page"
             data-dark={props.dark}
-            style={{ "--accent": props.accent } as React.CSSProperties}
+            data-tokens={props.variables ? "true" : undefined}
+            style={{ "--accent": props.accent, ...props.variables } as React.CSSProperties}
             data-admin={theme.apiVersion === 2 ? admin : undefined}
             data-preview={theme.apiVersion === 2 ? props.preview : undefined}
             onContextMenu={(e) => menu(e)}

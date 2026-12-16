@@ -51,6 +51,8 @@ test("预览不落盘，应用后复用 CSS、图片和字体，同名新包按�
   assert.notEqual(warm.theme.root, preview.theme.root);
   assert.equal(warm.theme.dock, preview.theme.dock);
   assert.equal(warm.theme.apiVersion, 2);
+  assert.deepEqual(warm.theme.tokens, preview.theme.tokens);
+  assert.equal(warm.theme.tokens.dark.surface, "#17182d");
   assert.equal(warm.theme.dockClass, preview.theme.dockClass);
   assert.notEqual(warm.theme.components.dock, preview.theme.components.dock);
   assert.equal(warm.theme.components.toast.textContent, preview.theme.components.toast.textContent);
@@ -73,6 +75,7 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
   for (const change of [
     (entry) => { entry.compiler = "old"; },
     (entry) => { entry.compiled.css = "body{}"; },
+    (entry) => { entry.compiled.tokens.dark.surface = "#ffffff"; },
     (entry) => { entry.compiled.sources.toast = "损坏"; },
     (entry) => { entry.compiled.assets["assets/pack.png"] = "损坏"; },
     (entry) => { delete entry.compiled; },
@@ -84,6 +87,7 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
     assert.equal((await loadTheme(key)).cached, true);
   }
   assert.throws(() => restoreTheme({ ...preview.theme, html: "<script></script>" }), /不支持的标签/);
+  assert.throws(() => restoreTheme({ ...preview.theme, tokens: { shadow: "url(test)" } }), /tokens.shadow/);
   assert.throws(() => restoreTheme({ ...preview.theme, sources: { toast: "<script></script>" } }), /不支持的标签/);
   await editEntry(key, (entry) => { entry.bytes[0] ^= 1; });
   await assert.rejects(loadTheme(key), /重新导入/);

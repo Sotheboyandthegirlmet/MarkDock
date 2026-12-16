@@ -7,6 +7,16 @@ export const componentStyles = `
   .ls-page[data-dark="true"] {
     --ls-surface:#1e1e24; --ls-text:#f6f6f9; --ls-border:#36363d; --ls-danger:#ff949c;
   }
+  .ls-page[data-tokens] {
+    --ls-background:var(--md-background); --ls-surface:var(--md-surface); --ls-text:var(--md-text);
+    --ls-muted:var(--md-muted); --ls-border:var(--md-border); --ls-danger:var(--md-danger);
+    --ls-accent:var(--md-active); --ls-radius:var(--md-radius); --ls-shadow:var(--md-shadow);
+    --ls-control-radius:var(--md-control-radius); --ls-border-width:var(--md-border-width);
+    color-scheme:var(--md-scheme); color:var(--ls-text);
+  }
+  .ls-page[data-tokens] :focus-visible {outline-color:var(--ls-accent)}
+  .ls-page[data-tokens] :is(.ls-dock,.ls-toast,.ls-context-menu) {border-width:var(--ls-border-width)}
+  .ls-page[data-tokens] :is(.ls-dock-item,.ls-menu-item) {border-radius:var(--ls-control-radius)}
   .ls-dock,.ls-toast,.ls-context-menu {
     position:fixed; z-index:20; max-width:calc(100vw - 16px);
     font:14px/1.5 system-ui,sans-serif; text-align:left;

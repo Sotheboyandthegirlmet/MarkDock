@@ -254,12 +254,8 @@ article:is(:hover, :focus-within, .dragging) .slot {
 }
 
 /* The toolbar and menus use the same palette as the inventory. */
-.ls-page {
-  --ls-surface:#272540; --ls-text:#faf5ff; --ls-border:#524e78;
-  --ls-danger:#ff9e97; --ls-accent:var(--gold); --ls-radius:0px; --ls-shadow:var(--frame);
-}
 .ls-dock, .ls-context-menu, .ls-toast {
-  border:2px solid #827ba6; color-scheme:dark;
+  box-shadow:var(--frame);
 }
 .ls-dock { width:min(524px,calc(100vw - 24px)) }
 .ls-dock-divider { background:#13132b; box-shadow:2px 0 #59577a; height:30px; width:2px }

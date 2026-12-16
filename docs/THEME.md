@@ -10,6 +10,8 @@
 
 > 若需要重新排列导航按钮、菜单项内部元素或提示内容，请在 components/ 下只提供需要替换的 HTML 模板。菜单项使用 ls-menu-items 循环，保留系统提供的操作名称和设置入口。请勿自行添加管理操作或编写登录弹窗。
 
+> 在 theme.json 中用 tokens 设置系统弹窗、表单和主题组件共用的配色、圆角、边框与阴影。用 tokens.dark 补充深色模式差异。颜色写成六位十六进制值，长度使用整数 px。请检查正文、删除提示和焦点在两种模式下都能看清。
+
 > 使用图片、静态 SVG、视频或音频时，把素材一并打包到 assets/，所有路径以 ZIP 根目录为准。视频壁纸请提供封面并静音。不要使用远程地址、手写 data URL 或在循环内重复创建播放器。
 
 ## 最小主题
@@ -63,6 +65,75 @@ body { background: #eef6f3; color: #21433c }
 [data-pinned="true"] .card { background: #fff8dd }
 .ls-page[data-dark="true"] { background: #13201e; color: #eee; min-height: 100vh }
 .ls-page[data-dark="true"] .card { background: #243733 }
+```
+
+## 全局设计变量
+
+v2 主题可以在 `theme.json` 中加入 `tokens`。只想改圆角时写 `"tokens": { "radius": "12px" }` 即可。下例可以直接替换最小主题的 `theme.json`。
+
+```json
+{
+  "apiVersion": 2,
+  "name": "青瓷",
+  "startup": { "background": "#eef6f3" },
+  "tokens": {
+    "background": "#eef6f3",
+    "surface": "#ffffff",
+    "text": "#21433c",
+    "muted": "#496b60",
+    "accent": "#116957",
+    "danger": "#ae2842",
+    "border": "#aac9be",
+    "radius": "18px",
+    "controlRadius": "8px",
+    "borderWidth": "1px",
+    "blur": "6px",
+    "shadow": "medium",
+    "dark": {
+      "background": "#13201e",
+      "surface": "#203630",
+      "text": "#edf9f3",
+      "muted": "#bdd7cc",
+      "accent": "#7edac1",
+      "danger": "#ffaaba",
+      "border": "#57796e"
+    }
+  }
+}
+```
+
+预览时立即生效。取消预览会恢复先前主题，应用后刷新仍然有效。打开「外观设置 → 深色模式」时，`tokens.dark` 会覆盖同名基础值，其余值继续沿用。可以只配置 `dark`。v1 忽略 `tokens`，v2 未声明变量或当前模式下没有有效字段时保留原有样式。
+
+| 字段 | 用途 | 允许的值 |
+| --- | --- | --- |
+| `surface` | 弹窗、菜单、导航、提示和预览条的底色 | `#RRGGBB` |
+| `background` | 输入框、下拉框、排序行和次级面板的底色，未指定 surface 时也用作面板底色 | `#RRGGBB` |
+| `text`、`muted` | 正文和次要文字、占位符 | `#RRGGBB` |
+| `accent` | 主按钮、标题、焦点、选中项。省略时使用个人主题色 | `#RRGGBB` |
+| `danger` | 删除、错误和危险操作 | `#RRGGBB` |
+| `border`、`borderWidth` | 边框颜色和宽度 | `#RRGGBB`、`1px` 至 `3px` |
+| `radius` | 面板圆角 | `0px` 至 `32px` |
+| `controlRadius` | 按钮、表单控件和菜单项圆角。省略时取已指定面板圆角的一半，四舍五入 | `0px` 至 `20px` |
+| `blur` | 系统弹窗背后的模糊程度 | `0px` 至 `20px` |
+| `shadow` | 面板阴影预设，像素背包采用硬边阴影 | `none`、`small`、`medium`、`large`、`hard` |
+
+所有长度写成带 `px` 的整数字符串。变量不接受 CSS 函数、透明色、URL、额外字段或多层 `dark`。导入报错时可按字段路径定位，例如 `tokens.dark.radius`。启动底色仍单独由 `startup.background` 指定。
+
+**系统界面。** 变量应用于书签和分类编辑、排序、站点与外观设置、登录退出、密码解锁、复制链接、删除确认、错误提示、预览条及独立设置入口。系统保留布局、表单、文案、操作权限和焦点管理。主页面不加载主题 HTML、CSS、字体或图片。系统按面板底色为原生控件选择明暗模式，检查正文、次要文字、强调文字和危险提示与面板的对比度。低于 4.5∶1 时会换用可读颜色，主按钮自动选择黑色或白色文字。输入底色或边框难以辨认时也会回退。
+
+**主题页面。** 默认导航、菜单和成功提示会读取相同变量。在 `style.css` 中可用 `--ls-background`、`--ls-surface`、`--ls-text`、`--ls-muted`、`--ls-accent`、`--ls-danger`、`--ls-border`、`--ls-border-width`、`--ls-radius`、`--ls-control-radius` 和 `--ls-shadow`。其中 `--ls-accent` 是适合在面板上显示的强调文字色，`--accent` 仍是用户选择的个人主题色。主题自己的 CSS 可以在 iframe 内覆盖这些默认值，不影响系统弹窗。
+
+```css
+.ls-page[data-tokens] {
+  min-height: 100dvh;
+  background: var(--ls-background);
+  color: var(--ls-text);
+}
+.ls-page[data-tokens] .card {
+  background: var(--ls-surface);
+  border: var(--ls-border-width) solid var(--ls-border);
+  border-radius: var(--ls-control-radius);
+}
 ```
 
 ## 导航选择

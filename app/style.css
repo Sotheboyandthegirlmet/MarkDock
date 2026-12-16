@@ -1253,6 +1253,82 @@ p[role="alert"],
 }
 
 /* Host-owned controls stay outside the imported theme document. */
+.app[data-tokens] .themeFrame {
+  background: var(--md-background);
+}
+.app[data-tokens] :is(dialog, .previewBar, .toast, .themeExit) {
+  --bg: var(--md-surface);
+  --side: var(--md-background);
+  --text: var(--md-text);
+  --secondary: var(--md-muted);
+  --soft: var(--md-muted);
+  --muted: var(--md-muted);
+  --line: var(--md-border);
+  --accent: var(--md-accent);
+  --active: var(--md-active);
+  --hover: color-mix(in srgb, var(--text) 8%, var(--bg));
+  --tint: color-mix(in srgb, var(--active) 10%, var(--bg));
+  color-scheme: var(--md-scheme);
+  color: var(--text);
+  background: var(--bg);
+  border: var(--md-border-width) solid var(--line);
+  border-radius: var(--md-radius);
+  box-shadow: var(--md-shadow);
+  backdrop-filter: none;
+}
+.app[data-tokens] dialog::backdrop {
+  background: #0b102660;
+  backdrop-filter: blur(var(--md-blur));
+}
+.app[data-tokens] :is(dialog, .previewBar) :is(button, input, select, .themeFiles label, .logoEditor, .themeChoices span, .symbols label, .switch) {
+  border-radius: var(--md-control-radius);
+}
+.app[data-tokens] dialog .swatches button { border-radius: min(50%, var(--md-control-radius)) }
+.app[data-tokens] dialog :is(input, select, .sortRow, .siteEntry, .logoEditor, .themeChoices button, .buttons button:not(.primary)) {
+  border-width: var(--md-border-width);
+}
+.app[data-tokens] dialog :is(input, select, .sortRow) {
+  background: var(--side);
+  accent-color: var(--active);
+}
+.app[data-tokens] dialog :is(input, select):focus {
+  border-color: var(--active);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.app[data-tokens] :is(dialog, .previewBar) :focus-visible,
+.app[data-tokens] .themeExit:focus-visible {
+  outline-color: var(--active);
+}
+.app[data-tokens] :is(dialog h2, .sortRow svg) { color: var(--active) }
+.app[data-tokens] :is(dialog, .previewBar) .primary {
+  background: var(--accent);
+  color: var(--md-on-accent);
+  box-shadow: inset 0 -2px #0002, 0 0 0 1px var(--active);
+}
+.app[data-tokens] dialog .primary.red {
+  background: var(--md-danger);
+  color: var(--md-on-danger);
+  box-shadow: inset 0 -2px #0002;
+}
+.app[data-tokens] :is(dialog, .previewBar) .primary:not(:disabled):hover {
+  box-shadow: inset 0 -3px #0003, 0 0 0 2px var(--bg), 0 0 0 4px var(--active);
+}
+.app[data-tokens] dialog .danger,
+.app[data-tokens] p[role="alert"] {
+  color: var(--md-danger);
+}
+.app[data-tokens] .toast[role="alert"] { border-color: var(--md-danger) }
+.app[data-tokens] .previewBar p {
+  right: 0;
+  width: 100%;
+  margin-block: 8px;
+  border: 1px solid var(--md-danger);
+  border-radius: var(--md-control-radius);
+}
+.app[data-tokens] .themeExit:not(:disabled):hover { background: var(--hover) }
+.app[data-tokens] dialog .sortRow:is(:hover, [aria-pressed="true"]) { background: var(--tint) }
+
+/* Legacy v1 chrome preset. */
 .app[data-chrome="pixel"] :is(.dock, .context, .previewBar, .toast, .themeExit, dialog) {
   --bg: #272540;
   --side: #343150;

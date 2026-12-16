@@ -1,5 +1,6 @@
 import { requireValid, type Assets } from "./assets.ts";
 import { nativeProps, type NativeProps } from "./markup.ts";
+import { parseTokens, type ThemeTokens } from "./tokens.ts";
 
 const tags = new Set(
   "div main header footer section nav aside h1 h2 h3 p span strong em small b i ul li br hr".split(" "),
@@ -21,6 +22,7 @@ export type CompiledTheme = {
   name: string;
   pixelChrome: boolean;
   background?: string;
+  tokens?: ThemeTokens;
   html: string;
   css: string;
 };
@@ -176,7 +178,7 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
 
 export function restoreTheme(compiled: CompiledTheme) {
   const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
-  return { ...compiled, ...template };
+  return { ...compiled, tokens: parseTokens(compiled.tokens, compiled.apiVersion), ...template };
 }
 
 export type Theme = ReturnType<typeof restoreTheme>;

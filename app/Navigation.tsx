@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpDown,
   BookOpen,
@@ -45,6 +45,7 @@ import Dock from "./Dock";
 import { ContextMenu, type Menu, type MenuItem } from "./ContextMenu";
 import type { RenderComponent } from "./themes/ThemePage";
 import ThemePage from "./themes/ThemePage";
+import { resolveTokens } from "./themes/tokens";
 import { readPreference, useTheme } from "./themes/useTheme";
 import SortList, { SortArea, SortableCard } from "./SortList";
 
@@ -230,6 +231,8 @@ export default function Navigation({ initial }: { initial: Board }) {
   const [collapsed, setCollapsed] = useState<number[]>([]);
   const [sidebar, setSidebar] = useState(false);
   const [prefs, setPrefs] = useState(defaults);
+  const variables = useMemo(() => resolveTokens(theme?.tokens, prefs.dark, prefs.accent),
+    [theme?.tokens, prefs.dark, prefs.accent]);
   const [modal, setModal] = useState<Modal | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -692,7 +695,8 @@ export default function Navigation({ initial }: { initial: Board }) {
       }
       data-dark={prefs.dark}
       data-chrome={theme?.pixelChrome ? "pixel" : undefined}
-      style={{ "--accent": prefs.accent } as React.CSSProperties}
+      data-tokens={variables ? "true" : undefined}
+      style={{ "--accent": prefs.accent, ...variables } as React.CSSProperties}
     >
       <title>{site.title || site.name + " · 我的书签"}</title>
       <meta name="description" content={site.description} />
@@ -707,6 +711,7 @@ export default function Navigation({ initial }: { initial: Board }) {
             admin={admin}
             dark={prefs.dark}
             accent={prefs.accent}
+            variables={variables}
             descriptions={prefs.descriptions}
             search={search}
             query={query}
@@ -1078,7 +1083,12 @@ export default function Navigation({ initial }: { initial: Board }) {
                     <div className="switch wide">{views()}</div>
                   </>
                 )}
-                <label>主题色</label>
+                <label>
+                  主题色
+                  {(theme?.tokens?.accent || (prefs.dark && theme?.tokens?.dark?.accent)) && (
+                    <small>当前主题为系统控件指定了强调色。下方选择仍会保存。</small>
+                  )}
+                </label>
                 <div className="swatches">
                   {accents.map((color, i) => (
                     <button

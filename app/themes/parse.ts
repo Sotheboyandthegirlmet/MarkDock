@@ -3,6 +3,7 @@ import { compile } from "tailwindcss";
 import { componentNames, parseTemplate, type CompiledTheme } from "./template.ts";
 import { assetPath, assetType, maxMedia, maxPackage, maxZip, requireValid, type Assets } from "./assets.ts";
 import { svgImage } from "./svg.ts";
+import { parseTokens } from "./tokens.ts";
 export { maxZip };
 
 export function encode(bytes: Uint8Array) {
@@ -103,6 +104,7 @@ export function unpack(bytes: Uint8Array) {
     apiVersion: meta.apiVersion as 1 | 2,
     name: meta.name as string,
     pixelChrome: meta.apiVersion === 1 && meta.chrome === "pixel",
+    tokens: parseTokens(meta.tokens, meta.apiVersion),
     background,
     sources,
     assets,
