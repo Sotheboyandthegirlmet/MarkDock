@@ -5,7 +5,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Bookmark, Category, Site } from "../model";
-import type { Theme } from "./parse";
+import type { Theme } from "./template";
 import { createThemeClock, mountDynamicTheme } from "./dynamic";
 import { finishThemeStartup } from "./startup";
 import { SortArea, SortableCard } from "../SortList";

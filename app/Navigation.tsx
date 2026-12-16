@@ -725,9 +725,9 @@ export default function Navigation({ initial }: { initial: Board }) {
           {themes.preview ? (
             <div className="previewBar">
               <strong className="truncate">{theme.name}</strong>
-              <button onClick={themes.cancel}>取消预览</button>
-              <button className="primary" onClick={() => themes.apply()}>
-                应用主题
+              <button disabled={themes.busy} onClick={themes.cancel}>取消预览</button>
+              <button className="primary" disabled={themes.busy} onClick={() => themes.apply()}>
+                {themes.busy ? "正在保存…" : "应用主题"}
               </button>
               {themes.issue && <p role="alert">{themes.issue}</p>}
             </div>

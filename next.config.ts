@@ -1,8 +1,19 @@
 import type { NextConfig } from "next";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+
+const themeCSS = readFileSync(require.resolve("tailwindcss/theme.css"), "utf8");
+// Rebuild cached output only when the compiler, template rules or bundled theme change.
+const compiler = createHash("sha256")
+  .update(readFileSync("app/themes/parse.ts"))
+  .update(readFileSync("app/themes/template.ts"))
+  .update(require("tailwindcss/package.json").version)
+  .update(themeCSS)
+  .digest("hex");
+const pixel = createHash("sha256").update(readFileSync("public/themes/pixel.zip")).digest("hex");
 
 const config: NextConfig = {
-  env: { MARKDOCK_THEME_CSS: readFileSync(require.resolve("tailwindcss/theme.css"), "utf8") },
+  env: { MARKDOCK_THEME_CSS: themeCSS, MARKDOCK_THEME_COMPILER: compiler, MARKDOCK_PIXEL_VERSION: pixel },
   output: "standalone",
   devIndicators: false,
   agentRules: false,
