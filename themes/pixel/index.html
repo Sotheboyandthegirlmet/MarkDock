@@ -8,13 +8,14 @@
   <div class="sparks"></div>
 </div>
 <main class="world mx-auto">
-  <div class="brand">
+  <header class="brand">
+    <img class="pack" src="assets/pack.png" alt="">
     <h1>{{ site.name }}</h1>
-  </div>
-  <p class="clock">{{ month }} 月 {{ day }} 日 <span>{{ weekday }}</span> <b>{{ time }}</b></p>
+  </header>
+  <p class="clock">{{ month }} 月 {{ day }} 日 <span>{{ weekday }}</span> <time>{{ time }}</time></p>
   <div class="finder">
     <ls-search class="search"></ls-search>
-    <span>Ctrl K</span>
+    <kbd>Ctrl K</kbd>
   </div>
   <ls-groups class="chest">
     <ls-category class="label">{{ name }} · {{ count }}</ls-category>

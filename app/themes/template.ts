@@ -1,4 +1,6 @@
-export const maxZip = 1024 * 1024;
+import { requireValid, type Assets } from "./assets.ts";
+import { nativeProps, type NativeProps } from "./markup.ts";
+
 const tags = new Set(
   "div main header footer section nav aside h1 h2 h3 p span strong em small b i ul li br hr".split(" "),
 );
@@ -8,16 +10,13 @@ const slots = new Set(
   "ls-search ls-action ls-groups ls-category ls-bookmark ls-favicon ls-dock ls-if".split(" "),
 );
 
-export function requireValid(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message);
-}
-
 export const componentNames = ["dock", "context-menu", "category-menu", "sort-menu", "add-menu", "toast"] as const;
 export type ComponentName = typeof componentNames[number];
 type Sources = Partial<Record<ComponentName, string>>;
 
 export type CompiledTheme = {
   sources: Sources;
+  assets: Assets;
   apiVersion: 1 | 2;
   name: string;
   pixelChrome: boolean;
@@ -26,7 +25,15 @@ export type CompiledTheme = {
   css: string;
 };
 
-function fragment(html: string, classes: Set<string>, component?: ComponentName) {
+type Context = {
+  apiVersion: 1 | 2;
+  classes: Set<string>;
+  ids: Set<string>;
+  assets: Assets;
+  props: Map<Element, NativeProps>;
+};
+
+function fragment(html: string, context: Context, component?: ComponentName) {
   // Read an inert template. Only the allowlisted fields below are used to create React elements.
   const template = document.implementation.createHTMLDocument().createElement("template");
   template.innerHTML = html;
@@ -37,18 +44,24 @@ function fragment(html: string, classes: Set<string>, component?: ComponentName)
   for (const el of elements) {
     const tag = el.localName;
     const allowed = component ? componentSlots(component, tag) : slots.has(tag);
-    requireValid(tags.has(tag) || allowed, "不支持的标签：" + tag);
-    for (const attr of el.attributes)
-      requireValid(
-        attr.name === "class" || (attr.name === "name" && (tag === "ls-action" || tag === "ls-if" || tag === "ls-icon")),
-        "不支持的属性：" + attr.name,
-      );
+    if (context.apiVersion === 2 && !allowed) {
+      context.props.set(el, nativeProps(el, tags.has(tag), context.assets, context.ids));
+    } else {
+      requireValid((tags.has(tag) || allowed) && !el.closest("svg"), "不支持的标签：" + tag);
+      for (const attr of el.attributes)
+        requireValid(
+          attr.name === "class" || (attr.name === "name" && (tag === "ls-action" || tag === "ls-if" || tag === "ls-icon")),
+          "不支持的属性：" + attr.name,
+        );
+    }
+    if (allowed && ["ls-search", "ls-groups", "ls-action", "ls-dock", "ls-category", "ls-bookmark", "ls-menu-items"].includes(tag))
+      requireValid(!el.closest("details,progress,meter,video,audio"), "系统组件不能放在折叠或替代内容中");
     for (const token of el.classList) {
       requireValid(
         /^[\w:/.-]{1,96}$/.test(token) && token.split(":").length <= 5,
         "请使用普通 Tailwind 类或自定义 CSS 类",
       );
-      classes.add(token);
+      context.classes.add(token);
     }
     let depth = 0;
     for (let p = el.parentElement; p; p = p.parentElement) requireValid(++depth <= 20, "模板嵌套过深");
@@ -65,12 +78,12 @@ function componentSlots(component: ComponentName, tag: string) {
 function hasField(root: Node, pattern: RegExp): boolean {
   return Array.from(root.childNodes).some((node): boolean => {
     if (node.nodeType === 3) return pattern.test(node.textContent ?? "");
-    return node.nodeType === 1 && (node as Element).localName !== "ls-if" && hasField(node, pattern);
+    return node.nodeType === 1 && !(node as Element).matches("ls-if,svg,details,progress,meter,video,audio") && hasField(node, pattern);
   });
 }
 
-function parseComponent(component: ComponentName, html: string, classes: Set<string>) {
-  const root = fragment(html, classes, component);
+function parseComponent(component: ComponentName, html: string, context: Context) {
+  const root = fragment(html, context, component);
   for (const el of root.querySelectorAll("*")) {
     const tag = el.localName;
     const name = el.getAttribute("name") || "";
@@ -113,9 +126,10 @@ function hasSettings(root: DocumentFragment) {
   return Array.from(root.querySelectorAll('ls-action[name="settings"]')).some((el) => !el.closest("ls-if"));
 }
 
-export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources = {}) {
+export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources = {}, assets: Assets = {}) {
   const classes = new Set<string>();
-  const root = fragment(html, classes);
+  const context: Context = { apiVersion, classes, assets, ids: new Set(), props: new Map() };
+  const root = fragment(html, context);
   for (const el of root.querySelectorAll("*")) {
     const tag = el.localName;
     const key = el.getAttribute("name") || "";
@@ -146,7 +160,7 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
     const name = key as ComponentName;
     requireValid(apiVersion === 2 && componentNames.includes(name), "不支持的组件：" + key);
     try {
-      components[name] = parseComponent(name, source, classes);
+      components[name] = parseComponent(name, source, context);
     } catch (error) {
       throw new Error("components/" + name + ".html：" + (error as Error).message);
     }
@@ -157,11 +171,11 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
   const dock = docks.length > 0;
   requireValid(dock || hasSettings(root), "自定义导航必须提供 settings 操作");
   requireValid(!components.dock || dock, "使用 dock.html 时请保留 ls-dock");
-  return { root, components, dock, dockClass: docks[0]?.className ?? "", classes };
+  return { root, components, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props };
 }
 
 export function restoreTheme(compiled: CompiledTheme) {
-  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources);
+  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
   return { ...compiled, ...template };
 }
 

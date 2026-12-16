@@ -95,10 +95,9 @@ body {
 }
 .world { width: min(880px, 74vw); padding-top: clamp(68px, 10vh, 134px) }
 .brand { display: flex; justify-content: center; align-items: center; gap: 15px }
-.brand:before {
-  content: ""; width: 1.12em; height: 1.1em; flex: none;
+.pack {
+  width: 1.12em; height: 1.1em; flex: none; object-fit: contain;
   font-size: clamp(40px, 4.8vw, 66px);
-  background: url(assets/pack.png) center / contain no-repeat;
   filter: drop-shadow(0 4px #23193688);
 }
 h1 {
@@ -113,7 +112,7 @@ h1 {
   text-shadow: 1px 2px #22203d, -1px -1px #282044, 1px -1px #282044, -1px 1px #282044;
   margin: 17px 0 21px;
 }
-.clock b { font: 17px/1 Trail, monospace; color: #ffea9a }
+.clock time { font: 17px/1 Trail, monospace; color: #ffea9a }
 .finder {
   width: min(540px, 100%); margin: auto auto clamp(32px, 5vh, 60px); position: relative;
   border: 2px solid #9886a9;
@@ -125,7 +124,7 @@ h1 {
   background: url(assets/search.png) center / contain no-repeat;
   width: 19px; height: 19px; pointer-events: none;
 }
-.finder span {
+.finder kbd {
   position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
   font: bold 12px/1.6 monospace; color: #cdc5e9; padding: 0 6px;
   background: #393555; border: 1px solid #625c82; box-shadow: 0 2px #0d0c23; pointer-events: none;
@@ -206,7 +205,7 @@ article:is(:hover, :focus-within, .dragging) .slot {
 }
 @media (min-width:721px) and (max-height:800px) {
   .world { padding-top:68px }
-  .brand:before, h1 { font-size:48px }
+  .pack, h1 { font-size:48px }
   .clock { margin:12px 0 15px }
   .finder { margin-bottom:28px }
   .scene:after { height:calc(124px + env(safe-area-inset-bottom)); mask-image:linear-gradient(transparent, black 33px) }
@@ -236,7 +235,7 @@ article:is(:hover, :focus-within, .dragging) .slot {
   .gem :is(.favicon,.initial) { width:21px; height:21px }
   .label { font-size:14px }
   .clock { font-size:13px }
-  .finder span { display:none }
+  .finder kbd { display:none }
   .search { padding-right:16px; height:46px }
 }
 @media (max-width:480px) {
@@ -250,7 +249,7 @@ article:is(:hover, :focus-within, .dragging) .slot {
   .ls-menu:hover { color:var(--gold) }
   .ls-menu:before { width:3px; height:3px; box-shadow:0 5px currentColor, 0 -5px currentColor }
   .brand { gap:9px }
-  .brand:before, h1 { font-size:clamp(29px,9vw,40px) }
+  .pack, h1 { font-size:clamp(29px,9vw,40px) }
   .clock { margin:14px 0 18px }
 }
 
@@ -316,6 +315,5 @@ article:is(:hover, :focus-within, .dragging) .slot {
   font-size:12px; box-shadow:0 2px #0d0c1e;
 }
 [data-danger="true"] .flag { color:var(--ls-danger) }
-.reward, .reward .ls-icon { display:flex; align-items:center; gap:8px }
-.reward .ls-icon { color:var(--gold) }
-.reward svg { width:17px; height:17px }
+.reward { display:flex; align-items:center; gap:8px }
+.reward svg { width:18px; height:14px; color:var(--gold) }

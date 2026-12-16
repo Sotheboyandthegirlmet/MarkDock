@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { zipSync, unzipSync, strToU8 } from "fflate";
 import { JSDOM } from "jsdom";
 import { parseTheme, unpack, maxZip } from "../app/themes/parse.ts";
+import { maxPackage, maxMedia } from "../app/themes/assets.ts";
 import { finishThemeStartup, startupScript, startupTimeout } from "../app/themes/startup.ts";
 
 global.document = new JSDOM("").window.document;
@@ -13,6 +14,7 @@ process.env.MARKDOCK_THEME_CSS = readFileSync(require.resolve("tailwindcss/theme
 const example = readFileSync("public/themes/pixel.zip");
 const files = unzipSync(example);
 const html = new TextDecoder().decode(files["index.html"]);
+const legacyHtml = '<ls-search></ls-search><ls-groups><ls-category></ls-category><ls-bookmark>{{ name }}</ls-bookmark></ls-groups><ls-dock></ls-dock>';
 const basic = Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith("components/")));
 const pack = (updates) => zipSync({ ...basic, ...updates });
 const template = (content) => pack({ "index.html": strToU8(content) });
@@ -137,13 +139,14 @@ test("组件必须保留设置、可见的菜单项名称和提示内容，禁�
 test("v1 保留原有像素系统样式和操作白名单", async () => {
   for (const chrome of [undefined, "other", ["pixel"], "pixel"]) {
     const meta = strToU8(JSON.stringify({ name: "像素背包", apiVersion: 1, chrome }));
-    const theme = await parseTheme(pack({ "theme.json": meta }));
+    const theme = await parseTheme(pack({ "theme.json": meta, "index.html": strToU8(legacyHtml) }));
     assert.equal(theme.apiVersion, 1);
     assert.equal(theme.pixelChrome, chrome === "pixel");
     await assert.rejects(parseTheme(pack({
       "theme.json": meta,
-      "index.html": strToU8(html + '<ls-action name="add">新建</ls-action>'),
+      "index.html": strToU8(legacyHtml + '<ls-action name="add">新建</ls-action>'),
     })), /未知操作/);
+    await assert.rejects(parseTheme(pack({ "theme.json": meta })), /不支持的标签/);
   }
 });
 test("v2 支持导航类名、搜索、明暗切换和新建菜单，拒绝重复导航和未知版本", async () => {
@@ -168,10 +171,79 @@ test("拒绝脚本、事件、任意链接、未知动作和越界文件", async
     "<ls-groups></ls-groups>",
   ])
     await assert.rejects(parseTheme(template(html + part)));
-  for (const name of ["assets/a.js", "../theme.json", "assets/a.svg"])
+  for (const name of ["assets/a.js", "../theme.json", "assets/sub/a.svg"])
     await assert.rejects(parseTheme(pack({ [name]: strToU8("") })), /不支持的文件/);
   for (const css of ['@import "other.css";', "body{background:url(https://example.org/p.png)}"])
     await assert.rejects(parseTheme(pack({ "style.css": strToU8(css) })));
-  await assert.rejects(parseTheme(new Uint8Array(maxZip + 1)), /1 MiB/);
+  await assert.rejects(parseTheme(new Uint8Array(maxPackage + 1)), /9 MiB/);
+  await assert.rejects(parseTheme(zipSync({ "assets/large.png": new Uint8Array(maxZip) }, { level: 0 })), /1 MiB/);
   await assert.rejects(parseTheme(pack({ "assets/large.png": new Uint8Array(3 * maxZip) })), /3 MiB/);
+});
+
+test("v2 首页和组件解析原生标签、静态属性和 React 属性名", async () => {
+  const theme = await parseTheme(pack({
+    "index.html": strToU8(html + '<details id="tips" data-tone="jade" open style="--size: 3rem; background-color: #eee">' +
+      '<summary>说明</summary><table><tr><td colspan="2"><progress max="10" value="3"></progress></td></tr></table></details>'),
+    "components/toast.html": strToU8('<img alt="背包" loading="lazy" src="./assets/pack.png">{{ toast.message }}'),
+  }));
+  const props = (selector) => theme.props.get(theme.root.querySelector(selector));
+  assert.deepEqual(props("details"), {
+    id: "tips", "data-tone": "jade", open: true, style: { "--size": "3rem", backgroundColor: "#eee" },
+  });
+  assert.equal(props("td").colSpan, "2");
+  assert.deepEqual(props("progress"), { max: 10, value: 3 });
+  const image = theme.props.get(theme.components.toast.querySelector("img"));
+  assert.equal(image.src, props(".pack").src);
+  assert.match(image.src, /^data:image\/png;base64,/);
+  assert.equal(image.loading, "lazy");
+});
+
+test("v2 内联与文件 SVG 共用静态图形规则，CSS 支持包内 image-set", async () => {
+  const vector = '<svg viewBox="0 0 10 10"><defs><linearGradient id="sun"><stop offset="0" stop-color="red"/></linearGradient></defs>' +
+    '<circle cx="5" cy="5" r="4" fill="url(#sun)" stroke-width="2"/></svg>';
+  const theme = await parseTheme(pack({
+    "index.html": strToU8(html + vector + '<img src="assets/sun.svg">'),
+    "assets/sun.svg": strToU8(vector),
+    "style.css": strToU8('.badge{background:image-set(url(assets/sun.svg) 1x, url("./assets/pack.png") 2x)}'),
+  }));
+  assert.equal(theme.props.get(theme.root.querySelector("circle")).strokeWidth, "2");
+  assert.match(theme.css, /image-set\(url\("data:image\/svg\+xml;base64,/);
+  assert.match(atob(theme.assets["assets/sun.svg"].split(",")[1]), /xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+  for (const bad of ["", "<script>test</script>", '<g onclick="x"></g>', '<use href="#icon"/>',
+    '<path fill="url(https://test.local/icon)"/>', "<foreignObject><div></div></foreignObject>", "<animate/>"]) {
+    const svg = "<svg>" + bad + "</svg>";
+    await assert.rejects(parseTheme(template(html + svg)));
+    await assert.rejects(parseTheme(pack({ "assets/a.svg": strToU8(svg) })), /assets\/a.svg/);
+  }
+});
+
+test("v2 视频、封面和手动音频按类型解析，音视频预算独立", async () => {
+  const media = { "assets/loop.webm": new Uint8Array(maxZip + 1024), "assets/music.mp3": strToU8("music") };
+  const source = '<video src="assets/loop.webm" poster="assets/pack.png" autoplay muted loop></video><audio src="assets/music.mp3" controls></audio>';
+  const theme = await parseTheme(zipSync({ ...basic, ...media, "index.html": strToU8(html + source) }, { level: 0 }));
+  const video = theme.props.get(theme.root.querySelector("video"));
+  assert.equal(video.autoPlay && video.playsInline && video.loop && video.muted, true);
+  assert.equal(video.poster, theme.assets["assets/pack.png"]);
+  assert.deepEqual(theme.assets[video.src], media["assets/loop.webm"]);
+  assert.equal(theme.props.get(theme.root.querySelector("audio")).controls, true);
+  await assert.rejects(parseTheme(pack({ "assets/large.mp4": new Uint8Array(maxMedia + 1) })), /8 MiB/);
+  for (const bad of [source.replace(" muted", ""), source.replace(" controls", ""),
+    source.replace("pack.png", "music.mp3"), source.replace("loop.webm", "music.mp3"),
+    source.replace(" controls", " controls autoplay"), source.replace("loop.webm", "missing.mp4")])
+    await assert.rejects(parseTheme(pack({ ...media, "index.html": strToU8(html + bad) })));
+});
+
+test("拒绝无效资源引用、保留 id、属性越界和影响系统操作的嵌套", async () => {
+  for (const part of ['<img src="https://example.org/a.png">', '<img src="data:image/png;base64,AA==">',
+    '<img src="assets/../assets/pack.png">', '<img src="assets/trail.woff2">', '<img src="assets/pack.png" srcset="a">',
+    '<div id="group-2"></div>', '<div id="same"></div><span id="same"></span>', '<div style="--a:url(a)"></div>',
+    '<p style="position:fixed"></p>', '<p tabindex="0"></p>', '<summary>文字</summary>',
+    '<details><summary>设置</summary><ls-action name="settings"></ls-action></details>'])
+    await assert.rejects(parseTheme(template(html + part)));
+  await assert.rejects(parseTheme(template(html.replace("class=\"copy\"", 'id="repeated"'))), /循环/);
+  for (const css of ['image-set("remote.png" 1x)', "image-set(var(--x) 1x)", "url(assets/missing.svg)", "url()"])
+    await assert.rejects(parseTheme(pack({ "style.css": strToU8("body{background:" + css + "}") })));
+  await assert.rejects(parseTheme(pack({
+    "components/toast.html": strToU8('<svg><title>{{ toast.message }}</title></svg>'),
+  })), /toast\.message/);
 });

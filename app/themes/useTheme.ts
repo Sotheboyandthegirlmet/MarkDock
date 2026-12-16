@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { Theme } from "./template";
 import { discardPackage, loadTheme, pixelURL, savePackage, type LoadedTheme } from "./cache";
 import { activeKey, backgroundKey, finishThemeStartup, startupTimeout } from "./startup";
+import { maxZip } from "./assets";
 
 const storageKey = "markdock.zip";
 
@@ -151,7 +152,9 @@ export function useTheme() {
         }
       }
     } catch {
-      setIssue("浏览器无法保存主题，请检查可用空间或存储设置");
+      setIssue(!linear && preview && preview.bytes.length > maxZip
+        ? "超过 1 MiB 的主题需要 IndexedDB，请检查浏览器存储权限和可用空间"
+        : "浏览器无法保存主题，请检查可用空间或存储设置");
       if (!linear) return;
     } finally {
       setBusy(false);

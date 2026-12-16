@@ -119,9 +119,11 @@ docker compose up -d --no-build --pull never
 | --- | --- |
 | Linear | 系统浮动导航，可切换侧栏、卡片、列表、明暗模式和主题色 |
 | 像素背包 | 全屏像素山湖随本地时间切换晨、昼、暮、夜，搭配背包格、底部工具栏和像素风右键菜单 |
-| 自定义主题 | 受控 HTML 组件、本地 Tailwind CSS 4 工具类、自定义 CSS、包内图片或字体和[动态主题 API](docs/THEME.md#动态主题-api) |
+| 自定义主题 | 受控 HTML 组件、本地 Tailwind CSS 4 工具类、自定义 CSS、包内图片、音视频、字体和[动态主题 API](docs/THEME.md#动态主题-api) |
 
 使用 `"apiVersion": 2` 可通过[组件样式 API](docs/THEME.md#组件样式-api)设计浮动导航、右键菜单、分类跳转、排序、新建菜单和成功提示。预览条可上下换位。登录、设置和删除确认等弹窗保留在主页面。已有 v1 主题无需修改。
+
+v2 还支持[原生标签与本地媒体](docs/THEME.md#原生标签与本地媒体)，包括图片、静态 SVG、视频壁纸、手动播放的音频、折叠面板和进度条。普通文件的 ZIP 预算为 1 MiB，音视频可额外使用 8 MiB。自动播放的视频必须静音，并跟随系统的减少动态效果偏好。
 
 需要调整结构时，可在 ZIP 的 `components/` 目录按需添加[组件 HTML 模板](docs/THEME.md#组件-html-模板)。例如只添加 `dock.html` 就能重新排列导航按钮，其余组件继续使用默认结构。右键菜单可重新布置每项的图标和文字，操作内容和权限由系统决定。六种模板的完整示例见[像素背包](themes/pixel/components/)。
 
@@ -135,7 +137,7 @@ docker compose up -d --no-build --pull never
 
 像素背包的外观设置在底部工具栏的齿轮里。自带导航的第三方主题仍保留右上角的系统设置。若主题显示异常，可以从外观设置切回 Linear，或在站点根地址后加上 `/?safe=1`，例如 `http://127.0.0.1:3000/?safe=1`。
 
-想自己写主题或交给 AI 生成？先阅读 [主题规范与 AI 提示词](docs/THEME.md)，再参考 [像素背包源码](themes/pixel/) 和 [示例 ZIP](public/themes/pixel.zip)。将 `theme.json`、`index.html` 和 `style.css` 直接放在 ZIP 根目录，压缩包上限为 1 MiB。
+想自己写主题或交给 AI 生成？先阅读 [主题规范与 AI 提示词](docs/THEME.md)，再参考 [像素背包源码](themes/pixel/) 和 [示例 ZIP](public/themes/pixel.zip)。将 `theme.json`、`index.html` 和 `style.css` 直接放在 ZIP 根目录，素材放入 `assets/`。超过 1 MiB 的主题需要浏览器允许使用 IndexedDB 才能保存。
 
 ## 数据与备份
 

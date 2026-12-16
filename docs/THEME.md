@@ -10,6 +10,8 @@
 
 > 若需要重新排列导航按钮、菜单项内部元素或提示内容，请在 components/ 下只提供需要替换的 HTML 模板。菜单项使用 ls-menu-items 循环，保留系统提供的操作名称和设置入口。请勿自行添加管理操作或编写登录弹窗。
 
+> 使用图片、静态 SVG、视频或音频时，把素材一并打包到 assets/，所有路径以 ZIP 根目录为准。视频壁纸请提供封面并静音。不要使用远程地址、手写 data URL 或在循环内重复创建播放器。
+
 ## 最小主题
 
 **theme.json** 使用 UTF-8 编码。名称不超过 40 个字符。
@@ -310,17 +312,87 @@ v1 和 v2 都可直接在 `index.html` 和 `style.css` 中引用。预览和应�
 }
 ```
 
+## 原生标签与本地媒体
+
+下面的扩展适用于 v2 的 `index.html` 和六个组件模板。原有 `ls-*` 标签继续使用各自的属性和嵌套规则。比如，导航模板的操作按钮可以放图片或 SVG，首页的 `ls-action` 仍只接受文字。
+
+### 标签与属性
+
+| 类型 | v2 新增标签 | 专用属性 |
+| --- | --- | --- |
+| 结构 | `article address figure figcaption h4 h5 h6 ol dl dt dd blockquote` | `ol` 支持 `start reversed` |
+| 文本 | `pre code kbd samp sub sup mark del ins abbr time q cite u s wbr ruby rt bdi bdo` | `time` 支持 `datetime` |
+| 折叠 | `details summary` | `details` 支持 `open`，第一个子元素须为 `summary` |
+| 数值 | `progress meter` | `value max`，`meter` 还支持 `min low high optimum` |
+| 表格 | `table caption thead tbody tfoot tr th td` | 单元格支持 `colspan rowspan`，表头还支持 `scope` |
+| 图片 | `img` | `src alt width height loading decoding` |
+| 媒体 | `video audio` | `src controls muted loop preload`，视频还支持 `poster width height autoplay playsinline` |
+
+普通 HTML 元素可写 `class id title lang dir aria-label aria-hidden data-*`，属性值是静态文本。自定义 `id` 必须以英文字母开头，后续仅用英文字母、数字、下划线或短横线，最长 64 个字符。首页和组件之间不可重名，保留 `group-` 和 `ls-` 前缀。循环内请改用类名。宽高属性用正整数，百分比请写到样式里。
+
+`style` 仅支持自定义变量及 `color background-color opacity width height aspect-ratio object-fit` 的简单值，如 `#b3f3e0`、`0.8`、`12rem`。函数、动画和资源引用请放到 `style.css`。不要把系统操作、搜索或循环放进折叠面板、进度条或媒体后备内容，也不要在按钮内嵌套折叠面板。
+
+可将下例直接放在最小主题的搜索框前。
+
+```html
+<details id="shortcuts" data-tone="jade" style="--hint: #298267">
+  <summary>快捷键</summary>
+  <p>按 <kbd>Ctrl</kbd> + <kbd>K</kbd> 搜索书签。</p>
+  <p>本地时间 <time>{{ time.seconds }}</time></p>
+</details>
+```
+
+### 图片和静态 SVG
+
+图片和视频封面支持 PNG、JPG、JPEG、WebP、AVIF、GIF 和 SVG。所有模板统一写 `assets/文件名` 或 `./assets/文件名`。装饰图片请用空的 `alt`。示例中的背包图来自[像素背包](../themes/pixel/assets/pack.png)。
+
+```html
+<img src="assets/pack.png" width="48" height="48" alt="背包" decoding="async">
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/>
+  <path d="M8 12l3 3 5-6" stroke="currentColor" stroke-width="2"/>
+</svg>
+```
+
+内联 SVG 和包内 `.svg` 文件都允许 `svg g path circle ellipse rect line polyline polygon title desc defs linearGradient radialGradient stop`。可用几何属性、`viewBox`、`transform`、填色、描边、透明度和渐变，`fill`、`stroke` 可用 `url(#渐变ID)`。内联图形用类名配合主题 CSS。请去掉编辑器元数据、内嵌样式、动画、链接、`use`、`foreignObject` 和外部引用。每份 SVG 文件最多 200 个元素、20 层嵌套。
+
+CSS 支持本地图片和 WOFF2、WOFF、TTF、OTF 字体。多倍图使用下面的写法，候选项必须是包内 `url()` 加倍率。
+
+```css
+.badge { background-image: image-set(url(assets/badge.png) 1x, url(assets/badge-hd.webp) 2x) }
+[data-tone="jade"] summary { color: var(--hint) }
+```
+
+### 视频壁纸与音频
+
+将视频放在首页分组外，准备同尺寸比例的封面。下面的 CSS 让背景留在页面内容后方，不拦截鼠标和触屏操作。
+
+```html
+<video class="wallpaper" src="assets/sky.webm" poster="assets/sky.webp"
+       autoplay muted loop playsinline aria-hidden="true"></video>
+```
+
+```css
+.ls-page { isolation: isolate; min-height: 100dvh }
+.wallpaper { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; pointer-events: none }
+```
+
+- 视频支持 MP4、WebM。自动播放须写 `muted`。系统开启减少动态效果时不自动播放，无控件的壁纸只显示封面。实际播放取决于浏览器的解码和播放策略。
+- 音频支持 MP3、OGG、WAV，必须提供手动控件，例如 `<audio src="assets/music.mp3" controls preload="none"></audio>`。音频不能自动播放。
+- 直接写 `src`，不要放 `source` 等子元素。播放器不能放入分组、菜单项循环、操作按钮或 `summary` 内。切换主题或关闭预览时，卸载的播放器会释放媒体地址。
+
 ## 文件及权限
 
-- 普通 HTML 标签支持 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。仅允许 class 属性，ls-action、ls-if 和组件内的 ls-icon 可额外使用 name。
+- v1 和 v2 共用的基础标签有 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。基础属性为 class，ls-action、ls-if 和组件内的 ls-icon 可额外使用 name。v2 的原生标签扩展见上节。
 - class 支持英文字母、数字、下划线、冒号、点、斜线和连字符。支持 `sm:`、`md:`、`hover:` 等常规变体。最多 400 个不同类，每个类不超过 96 个字符，不支持方括号任意值。自定义规则请写入 style.css。主题不依赖外部 Tailwind 服务。
-- 可选 `assets/` 下的 PNG、JPG、WebP 和 WOFF2，通过 CSS 的 `url(assets/bg.webp)` 引用。文件名用英文字母、数字、下划线、短横线和小写扩展名。不要嵌套目录。样式不支持反斜杠转义、@import、image-set 或外部资源。
-- ZIP 上限 1 MiB，总解压大小上限 3 MiB，最多 40 个条目，每个文本文件上限 64 KiB。每份模板最多 200 个元素，嵌套最多 20 层。首页和组件共用 400 个不同类的限额。禁止脚本文件、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
+- `assets/` 文件名用英文字母、数字、下划线、短横线和小写扩展名。不要嵌套目录。v1 只允许 PNG、JPG、WebP 和 WOFF2，通过 CSS 的 `url(assets/bg.webp)` 引用。样式不支持反斜杠转义、@import 或外部资源。CSS 内展开的资源引用合计最多 6 MiB。
+- 普通文件压缩后含 ZIP 目录开销最多 1 MiB，解压后最多 3 MiB。v2 音视频合计另有 8 MiB，整包最多 9 MiB。超过 1 MiB 的主题需要 IndexedDB 才能保存。ZIP 最多 40 个条目，每个文本文件（包括 SVG）上限 64 KiB。
+- 每份模板最多 200 个元素，嵌套最多 20 层。首页和组件共用 400 个不同类的限额。禁止脚本文件、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
 - 当前浏览器保留最近应用的一份自定义包，应用新的自定义包会替换旧包。预览不替换旧包。书签操作会使用真实数据，取消预览不会撤销书签操作。
 
 ## 主题缓存
 
-应用自定义主题时，浏览器会将原始 ZIP、模板和编译后的 CSS 写入 IndexedDB。图片和字体已嵌入 CSS，无需另外请求。再次打开时，系统仍会检查模板标签和属性，并重新绑定当前页面数据。旧版保存在 localStorage 的 ZIP 会在恢复使用时自动迁移，写入成功后才替换旧数据。
+应用自定义主题时，浏览器会将原始 ZIP、模板、编译后的 CSS 和包内资源写入 IndexedDB。音视频按二进制保存，播放器挂载时生成临时地址。再次打开时，系统仍会检查模板标签和属性，并重新绑定当前页面数据。旧版保存在 localStorage 的 ZIP 会在恢复使用时自动迁移，写入成功后才替换旧数据。
 
 修改主题后重新打包导入即可。即使主题名称和版本号相同，系统也会按 ZIP 内容区分。编译规则变化或缓存校验失败时，系统会用原始 ZIP 重建。浏览器不允许写入 IndexedDB 时，系统会尝试使用原有的 localStorage 保存方式，每次打开时重新编译。
 

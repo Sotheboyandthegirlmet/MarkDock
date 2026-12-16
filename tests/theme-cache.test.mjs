@@ -74,6 +74,7 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
     (entry) => { entry.compiler = "old"; },
     (entry) => { entry.compiled.css = "body{}"; },
     (entry) => { entry.compiled.sources.toast = "损坏"; },
+    (entry) => { entry.compiled.assets["assets/pack.png"] = "损坏"; },
     (entry) => { delete entry.compiled; },
   ]) {
     await editEntry(key, change);
@@ -86,6 +87,22 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
   assert.throws(() => restoreTheme({ ...preview.theme, sources: { toast: "<script></script>" } }), /不支持的标签/);
   await editEntry(key, (entry) => { entry.bytes[0] ^= 1; });
   await assert.rejects(loadTheme(key), /重新导入/);
+});
+
+test("缓存恢复时重新绑定图片和媒体，损坏的媒体从 ZIP 重建", async () => {
+  const files = unzipSync(zip);
+  const video = "assets/sky.mp4";
+  const source = new TextDecoder().decode(files["index.html"]) + '<video src="assets/sky.mp4" controls></video>';
+  const bytes = zipSync({ ...files, "index.html": strToU8(source), [video]: strToU8("sample") });
+  const key = await savePackage(await loadTheme(new File([bytes], "video.zip")));
+  const { cached, theme } = await loadTheme(key);
+  assert.equal(cached, true);
+  assert.equal(theme.props.get(theme.root.querySelector("video")).src, video);
+  assert.equal(theme.props.get(theme.root.querySelector(".pack")).src, theme.assets["assets/pack.png"]);
+  await editEntry(key, (entry) => { entry.compiled.assets[video][0] ^= 1; });
+  const result = await loadTheme(key);
+  assert.equal(result.cached, false);
+  assert.deepEqual(result.theme.assets[video], strToU8("sample"));
 });
 
 test("内置包命中免下载，只有内置资源版本变化才重新下载", async (t) => {
@@ -113,4 +130,19 @@ test("IndexedDB 不可用时仍可通过旧版 Base64 保存、读取和迁移",
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(loadTheme(key, controller.signal), { name: "AbortError" });
+});
+
+test("超过 1 MiB 的视频主题可缓存恢复，禁用 IndexedDB 时不写入大体积 Base64", async () => {
+  const files = unzipSync(zip);
+  const source = new TextDecoder().decode(files["index.html"]) + '<video src="assets/movie.webm" controls></video>';
+  const bytes = zipSync({
+    ...files, "index.html": strToU8(source), "assets/movie.webm": new Uint8Array(1024 * 1024),
+  }, { level: 0 });
+  const result = await loadTheme(new File([bytes], "large.zip"));
+  const key = await savePackage(result);
+  const saved = await loadTheme(key);
+  assert.equal(saved.cached, true);
+  assert.equal(saved.theme.assets["assets/movie.webm"].length, 1024 * 1024);
+  global.indexedDB = undefined;
+  await assert.rejects(savePackage(result), /IndexedDB/);
 });

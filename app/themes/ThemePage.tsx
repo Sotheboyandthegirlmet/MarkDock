@@ -12,6 +12,8 @@ import { SortArea, SortableCard } from "../SortList";
 import { actionProps, commandIcon, dockCommands, type Actions } from "../Dock";
 import type { MenuItem } from "../ContextMenu";
 import { componentStyles } from "./componentStyles";
+import { assetType } from "./assets";
+import type { NativeProps } from "./markup";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
 type ComponentData = {
@@ -64,6 +66,44 @@ function ClockValue({ clock, field }: { clock: ReturnType<typeof createThemeCloc
   return useSyncExternalStore(clock.subscribe, () => clock.read(field));
 }
 
+function ThemeMedia({ tag, assets, attributes, className, children }: {
+  tag: "video" | "audio";
+  assets: Theme["assets"];
+  attributes: NativeProps;
+  className: string;
+  children: ReactNode;
+}) {
+  const { src, autoPlay, ...rest } = attributes;
+  const path = String(src);
+  const bytes = assets[path] as Uint8Array<ArrayBuffer>;
+  const ref = useRef<HTMLMediaElement>(null);
+  useLayoutEffect(() => {
+    const player = ref.current!;
+    const url = URL.createObjectURL(new Blob([bytes], { type: assetType(path) || "" }));
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      const play = !!autoPlay && !reduced.matches;
+      if (autoPlay && !play && !player.controls) {
+        player.removeAttribute("src");
+        player.load();
+      } else {
+        player.src = url;
+        // Sandboxed frames can suppress declarative autoplay even for muted video.
+        if (play) void player.play().catch(() => {});
+      }
+    };
+    update();
+    if (autoPlay) reduced.addEventListener("change", update);
+    return () => {
+      reduced.removeEventListener("change", update);
+      player.removeAttribute("src");
+      player.load();
+      URL.revokeObjectURL(url);
+    };
+  }, [tag, path, bytes, autoPlay, rest.controls]);
+  return createElement(tag, { ...rest, className, ref }, children);
+}
+
 export default function ThemePage(props: Props) {
   const { theme, groups, menu, admin, query } = props;
   const defaults = theme.apiVersion === 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
@@ -114,7 +154,8 @@ export default function ThemePage(props: Props) {
       if (node.nodeType !== 1) return null;
       const el = node as Element;
       const name = el.getAttribute("name") || "";
-      const className = el.className;
+      const className = el.getAttribute("class") ?? "";
+      const attributes = theme.props.get(el);
       const tag = el.localName;
       switch (tag) {
         case "ls-dock":
@@ -263,17 +304,26 @@ export default function ThemePage(props: Props) {
               {props.favicon(book)}
             </span>
           ) : null;
+        case "video":
+        case "audio":
+          return (
+            <ThemeMedia key={i} tag={tag} assets={theme.assets} attributes={attributes!} className={className}>
+              {render(el, scope)}
+            </ThemeMedia>
+          );
+        case "img":
+        case "wbr":
         case "br":
         case "hr":
-          return createElement(tag, { key: i, className });
+          return createElement(tag, { key: i, className, ...attributes });
         default:
-          return createElement(tag, { key: i, className }, render(el, scope));
+          return createElement(tag, { key: i, className, ...attributes }, render(el, scope));
       }
     });
   }
 
   // Only this constant shell enters srcDoc. Theme nodes and CSS are mounted as DOM and text.
-  const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/; font-src data:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
+  const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/; font-src data:; media-src blob:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
   return (
     <>
       <iframe

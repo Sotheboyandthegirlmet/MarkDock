@@ -1,4 +1,5 @@
-import { maxZip, restoreTheme, type CompiledTheme, type Theme } from "./template.ts";
+import { restoreTheme, type CompiledTheme, type Theme } from "./template.ts";
+import { maxPackage, maxZip } from "./assets.ts";
 
 export const pixelURL = "/themes/pixel.zip";
 const storeName = "packages";
@@ -63,14 +64,16 @@ function sourceKey(bytes: Uint8Array) {
   return "idb:" + bytes.length + ":" + checksum(bytes);
 }
 
-function outputChecksum({ apiVersion, name, html, css, pixelChrome, background, sources }: CompiledTheme) {
+function outputChecksum({ apiVersion, name, html, css, pixelChrome, background, sources, assets }: CompiledTheme) {
   const metadata = JSON.stringify([apiVersion, name, pixelChrome, background, sources]);
-  return checksum(css, checksum(html, checksum(metadata)));
+  let hash = checksum(css, checksum(html, checksum(metadata)));
+  for (const [path, data] of Object.entries(assets)) hash = checksum(data, checksum(path, hash));
+  return hash;
 }
 
 async function write({ theme, bytes, key }: LoadedTheme) {
-  const { apiVersion, name, pixelChrome, background, html, css, sources } = theme;
-  const compiled = { apiVersion, name, pixelChrome, background, html, css, sources };
+  const { apiVersion, name, pixelChrome, background, html, css, sources, assets } = theme;
+  const compiled = { apiVersion, name, pixelChrome, background, html, css, sources, assets };
   const entry: Entry = {
     bytes,
     source: key === "pixel" ? sourceKey(bytes) : key,
@@ -95,7 +98,7 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
   if (typeof input === "string" && (input === "pixel" || input.startsWith("idb:"))) {
     key = input;
   } else {
-    if (typeof input !== "string" && input.size > maxZip) throw new Error("压缩包不能超过 1 MiB");
+    if (typeof input !== "string" && input.size > maxPackage) throw new Error("压缩包不能超过 9 MiB");
     bytes = typeof input === "string"
       ? Uint8Array.from(atob(input), (ch) => ch.charCodeAt(0))
       : new Uint8Array(await input.arrayBuffer());
@@ -106,7 +109,7 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
   signal?.throwIfAborted();
   if (
     entry?.bytes instanceof Uint8Array &&
-    entry.bytes.length <= maxZip &&
+    entry.bytes.length <= maxPackage &&
     entry.source === sourceKey(entry.bytes) &&
     (pixel ? entry.pixelVersion === pixelVersion : entry.source === key) &&
     (!bytes || bytes.every((value, i) => entry.bytes[i] === value))
@@ -137,6 +140,7 @@ export async function savePackage(result: LoadedTheme) {
     return result.key;
   } catch {
     // Private browsing or quota limits can disable IndexedDB.
+    if (result.bytes.length > maxZip) throw new Error("大型主题需要 IndexedDB 存储空间");
     const { encode } = await import("./parse.ts");
     return encode(result.bytes);
   }

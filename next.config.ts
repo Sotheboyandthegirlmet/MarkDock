@@ -7,6 +7,9 @@ const themeCSS = readFileSync(require.resolve("tailwindcss/theme.css"), "utf8");
 const compiler = createHash("sha256")
   .update(readFileSync("app/themes/parse.ts"))
   .update(readFileSync("app/themes/template.ts"))
+  .update(readFileSync("app/themes/assets.ts"))
+  .update(readFileSync("app/themes/markup.ts"))
+  .update(readFileSync("app/themes/svg.ts"))
   .update(require("tailwindcss/package.json").version)
   .update(themeCSS)
   .digest("hex");
