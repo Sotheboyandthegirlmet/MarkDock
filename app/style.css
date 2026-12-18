@@ -22,15 +22,79 @@ select {
 body {
   background: #fff;
 }
+html[data-start-dark] body {
+  background: #151619;
+}
 html[data-theme-loading="pending"],
 html[data-theme-loading="pending"] body {
   background: var(--theme-background, #f8f9fb);
   overflow: hidden;
 }
-html[data-theme-loading="pending"] .app {
+/* Skip layout of the server-rendered board. The iframe still needs its real viewport. */
+html[data-theme-loading="pending"] .app:not(.themed) {
+  display: none;
+}
+html[data-theme-loading="pending"] .themed {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
+}
+/* Keep the scene and empty panels above the iframe while its first frame paints. */
+html[data-theme-cover] {
+  --startup-card: color-mix(in srgb, var(--theme-background, #f8f9fb) 88%, #858595);
+  --startup-panel: color-mix(in srgb, var(--theme-background, #f8f9fb) 95%, #858595);
+}
+html[data-theme-cover="pixel"] {
+  --startup-card: #393655;
+  --startup-panel: #282542;
+}
+/* The root can paint before the streamed body arrives. Composite scenery and panels as one. */
+html[data-theme-cover]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    var(--theme-panels, none),
+    var(--startup-sky, none) var(--startup-landscape, center bottom / 100% 100dvh) no-repeat,
+    var(--theme-background, #f8f9fb) var(--startup-tint, none);
+  image-rendering: pixelated;
+}
+/* A matching sky stays behind the image on a cold HTTP cache. */
+html[data-scene="morning"]::before {
+  --startup-sky: url("../themes/pixel/assets/morning.png");
+  --startup-tint: linear-gradient(#655698, #f5979d 30%, #80537d 58%, #432d52);
+}
+html[data-scene="afternoon"]::before {
+  --startup-sky: url("../themes/pixel/assets/afternoon.png");
+  --startup-tint: linear-gradient(#286abe, #77c2e8 32%, #536da3 58%, #214678);
+}
+html[data-scene="evening"]::before {
+  --startup-sky: url("../themes/pixel/assets/evening.png");
+  --startup-tint: linear-gradient(#30205d, #aa5786 34%, #673c76 55%, #301946);
+}
+html[data-scene="night"]::before {
+  --startup-sky: url("../themes/pixel/assets/night.png");
+  --startup-tint: linear-gradient(#101336, #403980 36%, #302c62 60%, #151e42);
+}
+/* Compensate for the scene filter so panels still match the dark theme. */
+html[data-scene-dark] {
+  --startup-panel: #222449;
+  --startup-card: #56518a;
+}
+html[data-scene-dark]::before { filter: brightness(.66) saturate(.85) }
+@media (max-aspect-ratio: 5/4) {
+  html[data-scene]::before { --startup-landscape: 92% bottom / auto 100dvh }
+}
+html[data-theme-loading="pending"]::before {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme-cover]:not([data-theme-loading])::before {
+    transition: opacity 100ms ease-out;
+  }
 }
 button,
 input,
@@ -96,6 +160,7 @@ svg {
   color: var(--text);
   min-height: 100dvh;
 }
+html[data-start-dark] .app,
 .app[data-dark="true"] {
   color-scheme: dark;
   --bg: #151619;
@@ -411,6 +476,7 @@ article a {
   object-fit: contain;
   flex: none;
 }
+html[data-start-dark] .favicon,
 [data-dark="true"] .favicon {
   background: white;
   padding: 4px;

@@ -1,8 +1,8 @@
 import { restoreTheme, type CompiledTheme, type Theme } from "./template.ts";
 import { maxPackage, maxZip } from "./assets.ts";
+import { themeDB } from "./startup.ts";
 
 export const pixelURL = "/themes/pixel.zip";
-const storeName = "packages";
 const compiler = process.env.MARKDOCK_THEME_COMPILER;
 const pixelVersion = process.env.MARKDOCK_PIXEL_VERSION;
 
@@ -15,18 +15,24 @@ type Entry = {
   checksum: number;
 };
 
+declare global {
+  interface Window {
+    __markdockRead?: { key: string; entry: Promise<Entry | undefined> };
+  }
+}
+
 export type LoadedTheme = { theme: Theme; key: string; bytes: Uint8Array; cached: boolean };
 
 // Wait for transaction commit before replacing any existing localStorage reference.
 function access<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
-    const open = indexedDB.open("markdock.themes", 1);
+    const open = indexedDB.open(themeDB.name, themeDB.version);
     let expired = false;
     const timer = setTimeout(() => {
       expired = true;
       reject(new Error("主题存储打开超时"));
     }, 2000);
-    open.onupgradeneeded = () => open.result.createObjectStore(storeName);
+    open.onupgradeneeded = () => open.result.createObjectStore(themeDB.store);
     open.onerror = () => {
       clearTimeout(timer);
       reject(open.error);
@@ -36,8 +42,8 @@ function access<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) 
       const db = open.result;
       try {
         if (expired) return;
-        const tx = db.transaction(storeName, mode);
-        const request = operation(tx.objectStore(storeName));
+        const tx = db.transaction(themeDB.store, mode);
+        const request = operation(tx.objectStore(themeDB.store));
         tx.oncomplete = () => resolve(request.result);
         tx.onabort = () => reject(tx.error);
       } catch (error) {
@@ -105,8 +111,14 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
     key = sourceKey(bytes);
   }
   const pixel = key === "pixel";
-  const entry: Entry | undefined = await access("readonly", (store) => store.get(key)).catch(() => undefined);
+  // Consume the head script's read only for the selected package. Validate it like any other entry.
+  const early = typeof window !== "undefined" && signal ? window.__markdockRead : undefined;
+  const entry: Entry | undefined = await (early?.key === key
+    ? early.entry
+    : access("readonly", (store) => store.get(key)).catch(() => undefined));
   signal?.throwIfAborted();
+  // Strict Mode can abort and immediately restart the effect while the read is in flight.
+  if (early && window.__markdockRead === early) delete window.__markdockRead;
   if (
     entry?.bytes instanceof Uint8Array &&
     entry.bytes.length <= maxPackage &&

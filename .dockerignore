@@ -1,5 +1,6 @@
 *
 !app/
+!themes/pixel/assets/
 !public/
 !package.json
 !package-lock.json

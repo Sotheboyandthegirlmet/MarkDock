@@ -1,13 +1,13 @@
 "use client";
 import {
-  createElement, Fragment, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  createElement, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode, type RefObject, type MouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import type { Bookmark, Category, Site } from "../model";
 import type { ComponentName, Theme } from "./template";
 import { createThemeClock, mountDynamicTheme } from "./dynamic";
-import { finishThemeStartup } from "./startup";
+import { finishThemeStartup, saveThemeLayout } from "./startup";
 import { SortArea, SortableCard } from "../SortList";
 import { actionProps, commandIcon, dockCommands, type Actions } from "../Dock";
 import { contextMenuProps, type MenuItem } from "../ContextMenu";
@@ -39,6 +39,7 @@ type RenderScope = {
 
 type Props = {
   theme: Theme;
+  startupKey?: string;
   site: Site;
   frame: RefObject<HTMLIFrameElement | null>;
   groups: Group[];
@@ -135,9 +136,30 @@ export default function ThemePage(props: Props) {
     const text = [theme.root, ...Object.values(theme.components)].map((root) => root.textContent).join("\n");
     const cleanup = mountDynamicTheme(page.current, clock, text, theme.css);
     // The iframe load event only signals an empty shell. Wait for the portal and its styles.
-    finishThemeStartup();
+    finishThemeStartup(document.documentElement, true);
     return cleanup;
   }, [body, clock, theme]);
+
+  const { startupKey, dark } = props;
+  useEffect(() => {
+    if (!body || !startupKey) return;
+    let timer: number;
+    const record = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const node = page.current;
+        if (node && node.dataset.filter === "all" && node.dataset.searching === "false") {
+          saveThemeLayout(node, startupKey);
+        }
+      }, 120);
+    };
+    record();
+    window.addEventListener("resize", record);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", record);
+    };
+  }, [body, startupKey, dark]);
 
   const { actions, bookmarks, categories, pending } = props;
   const commands = dockCommands(actions, actions.layout);

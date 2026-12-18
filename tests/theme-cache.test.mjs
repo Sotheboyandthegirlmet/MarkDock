@@ -6,6 +6,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { JSDOM } from "jsdom";
 import { restoreTheme } from "../app/themes/template.ts";
+import { startupScript } from "../app/themes/startup.ts";
 
 global.document = new JSDOM("").window.document;
 const require = createRequire(import.meta.url);
@@ -125,6 +126,36 @@ test("内置包命中免下载，只有内置资源版本变化才重新下载",
   assert.equal((await loadTheme("pixel")).cached, false);
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(fetch.mock.calls[1].arguments[0], "/themes/pixel.zip?v=test-pixel");
+});
+
+test("首屏提前读取当前包，恢复复用同一笔读取，换包时忽略旧数据", async t => {
+  const key = await savePackage(await loadTheme(file));
+  const { window } = new JSDOM("", { url: "https://test.local/", runScripts: "outside-only" });
+  global.window = window;
+  t.after(() => {
+    delete global.window;
+    window.close();
+  });
+  window.indexedDB = indexedDB;
+  window.localStorage.setItem("markdock.activeTheme", "custom");
+  window.localStorage.setItem("markdock.zip", key);
+  const open = t.mock.method(indexedDB, "open");
+  const { signal } = new AbortController();
+  window.eval(startupScript);
+  assert.equal(open.mock.callCount(), 1);
+  assert.equal(window.__markdockRead.key, key);
+  const controller = new AbortController();
+  const cancelled = loadTheme(key, controller.signal);
+  controller.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.equal(window.__markdockRead.key, key);
+  assert.equal((await loadTheme(key, signal)).cached, true);
+  assert.equal(open.mock.callCount(), 1);
+  assert.equal(window.__markdockRead, undefined);
+  window.eval(startupScript);
+  await assert.rejects(loadTheme("idb:1:2", signal), /重新导入/);
+  assert.equal(open.mock.callCount(), 3);
+  assert.equal(window.__markdockRead, undefined);
 });
 
 test("IndexedDB 不可用时仍可通过旧版 Base64 保存、读取和迁移", async () => {

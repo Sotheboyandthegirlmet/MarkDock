@@ -1,11 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { Theme } from "./template";
 import { discardPackage, loadTheme, pixelURL, savePackage, type LoadedTheme } from "./cache";
-import { activeKey, backgroundKey, finishThemeStartup, startupTimeout } from "./startup";
+import { activeKey, backgroundKey, finishThemeStartup, startupTimeout, storageKey } from "./startup";
 import { maxZip } from "./assets";
-
-const storageKey = "markdock.zip";
 
 function resetSelection() {
   localStorage.removeItem(activeKey);
@@ -63,7 +60,7 @@ async function selectCustom(preview: LoadedTheme) {
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme | null>(null);
+  const [active, setActive] = useState<Pick<LoadedTheme, "theme" | "key"> | null>(null);
   const [preview, setPreview] = useState<LoadedTheme | null>(null);
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,7 +70,7 @@ export function useTheme() {
     const { signal } = controller;
     function timeout() {
       controller.abort();
-      setTheme(null);
+      setActive(null);
       setBusy(false);
       setIssue("恢复主题超时，已使用 Linear");
     }
@@ -95,7 +92,7 @@ export function useTheme() {
         if (!source) throw new Error("未保存主题");
         const result = await loadTheme(source, signal);
         if (signal.aborted) return;
-        setTheme(result.theme);
+        setActive({ key: result.key, theme: result.theme });
         if (key === "custom") {
           setSaved(result.theme.name);
           void migratePackage(source, result, signal);
@@ -159,11 +156,12 @@ export function useTheme() {
     } finally {
       setBusy(false);
     }
-    setTheme(linear ? null : (preview?.theme ?? null));
+    setActive(linear || !preview ? null : { key: preview.key, theme: preview.theme });
     setPreview(null);
   }
   return {
-    theme: preview?.theme ?? theme,
+    theme: preview?.theme ?? active?.theme ?? null,
+    startupKey: preview ? undefined : active?.key,
     preview: !!preview,
     inspect,
     apply,

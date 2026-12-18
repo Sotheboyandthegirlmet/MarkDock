@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpDown,
   BookOpen,
@@ -360,13 +360,16 @@ export default function Navigation({ initial }: { initial: Board }) {
   if (sort === "name") matches.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   if (sort === "latest") matches.sort((a, b) => b.id - a.id);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     try {
-      const saved = JSON.parse(readPreference("markdock") || "{}");
-      setPrefs({ ...defaults, ...saved });
+      const saved = readPreference("markdock");
+      if (saved) setPrefs({ ...defaults, ...JSON.parse(saved) });
     } catch {
       /* Keep defaults when browser storage is disabled. */
     }
+    delete document.documentElement.dataset.startDark;
+  }, []);
+  useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !dialog.current?.open) {
         event.preventDefault();
@@ -842,6 +845,7 @@ export default function Navigation({ initial }: { initial: Board }) {
         <>
           <ThemePage
             theme={theme}
+            startupKey={themes.startupKey}
             site={site}
             frame={frame}
             groups={groups}
