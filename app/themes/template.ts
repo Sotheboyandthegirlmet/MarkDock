@@ -3,6 +3,7 @@ import { nativeProps, type NativeProps } from "./markup.ts";
 import { parseTokens, type ThemeTokens } from "./tokens.ts";
 import { layoutNames, layoutPath, parseLayout, type Layout, type LayoutName } from "./layouts.ts";
 import { compileSystem } from "./system.ts";
+import { parseStartup, type Startup } from "./startupConfig.ts";
 
 const tags = new Set(
   "div main header footer section nav aside h1 h2 h3 p span strong em small b i ul li br hr".split(" "),
@@ -47,6 +48,7 @@ export type CompiledTheme = {
   name: string;
   pixelChrome: boolean;
   background?: string;
+  startup?: Startup;
   tokens?: ThemeTokens;
   system?: unknown;
   html: string;
@@ -260,7 +262,8 @@ export function restoreTheme(compiled: CompiledTheme) {
   const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
   const tokens = parseTokens(compiled.tokens, compiled.apiVersion);
   const systemCSS = compileSystem(compiled.system, compiled.apiVersion, compiled.assets);
-  return { ...compiled, tokens, systemCSS, ...template };
+  const startup = parseStartup(compiled.startup, compiled.apiVersion, compiled.assets);
+  return { ...compiled, startup, tokens, systemCSS, ...template };
 }
 
 export type Theme = ReturnType<typeof restoreTheme>;

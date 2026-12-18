@@ -1,16 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { Theme } from "./template";
 import { discardPackage, loadTheme, pixelURL, savePackage, type LoadedTheme } from "./cache";
-import { activeKey, backgroundKey, finishThemeStartup, startupTimeout } from "./startup";
+import { activeKey, backgroundKey, finishThemeStartup, saveStartup, startupKey, startupTimeout, storageKey } from "./startup";
 import { maxZip } from "./assets";
-
-const storageKey = "markdock.zip";
 
 function resetSelection() {
   localStorage.removeItem(activeKey);
   localStorage.removeItem("linkspace.activeTheme");
   localStorage.removeItem(backgroundKey);
+  localStorage.removeItem(startupKey);
 }
 
 // Move existing browser preferences only after the new key is safely written.
@@ -38,6 +36,7 @@ async function migratePackage(source: string, result: LoadedTheme, signal: Abort
     if (!signal.aborted && id === result.key && readPreference(storageKey) === source) {
       localStorage.setItem(storageKey, id);
       localStorage.removeItem("linkspace.zip");
+      if (readPreference(activeKey) === "custom") saveStartup(id, result.theme.startup, result.theme.assets);
     }
   } catch {
     // The original package is still available for the next visit.
@@ -59,11 +58,12 @@ async function selectCustom(preview: LoadedTheme) {
     throw error;
   }
   localStorage.removeItem("linkspace.zip");
+  saveStartup(next, preview.theme.startup, preview.theme.assets);
   if (previous !== next) discardPackage(previous);
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme | null>(null);
+  const [active, setActive] = useState<Pick<LoadedTheme, "theme" | "key"> | null>(null);
   const [preview, setPreview] = useState<LoadedTheme | null>(null);
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,7 +73,7 @@ export function useTheme() {
     const { signal } = controller;
     function timeout() {
       controller.abort();
-      setTheme(null);
+      setActive(null);
       setBusy(false);
       setIssue("恢复主题超时，已使用 Linear");
     }
@@ -95,9 +95,14 @@ export function useTheme() {
         if (!source) throw new Error("未保存主题");
         const result = await loadTheme(source, signal);
         if (signal.aborted) return;
-        setTheme(result.theme);
+        setActive({ key: result.key, theme: result.theme });
         if (key === "custom") {
           setSaved(result.theme.name);
+          // Populate a missing record for themes installed before the startup extension.
+          if (result.theme.startup && source.startsWith("idb:") && !(startupKey in localStorage) &&
+              readPreference(storageKey) === source && readPreference(activeKey) === "custom") {
+            saveStartup(source, result.theme.startup, result.theme.assets);
+          }
           void migratePackage(source, result, signal);
         }
       } catch {
@@ -138,6 +143,7 @@ export function useTheme() {
       } else if (preview) {
         if (preview.key === "pixel") {
           localStorage.setItem(activeKey, "pixel");
+          localStorage.removeItem(startupKey);
         } else {
           await selectCustom(preview);
           setSaved(preview.theme.name);
@@ -159,11 +165,12 @@ export function useTheme() {
     } finally {
       setBusy(false);
     }
-    setTheme(linear ? null : (preview?.theme ?? null));
+    setActive(linear || !preview ? null : { key: preview.key, theme: preview.theme });
     setPreview(null);
   }
   return {
-    theme: preview?.theme ?? theme,
+    theme: preview?.theme ?? active?.theme ?? null,
+    startupKey: preview ? undefined : active?.key,
     preview: !!preview,
     inspect,
     apply,

@@ -6,6 +6,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { JSDOM } from "jsdom";
 import { restoreTheme } from "../app/themes/template.ts";
+import { startupScript } from "../app/themes/startup.ts";
 
 global.document = new JSDOM("").window.document;
 const require = createRequire(import.meta.url);
@@ -52,6 +53,7 @@ test("预览不落盘，应用后复用 CSS、图片和字体，同名新包按�
   assert.equal(warm.theme.dock, preview.theme.dock);
   assert.equal(warm.theme.apiVersion, 2);
   assert.deepEqual(warm.theme.tokens, preview.theme.tokens);
+  assert.deepEqual(warm.theme.startup, preview.theme.startup);
   assert.equal(warm.theme.systemCSS, preview.theme.systemCSS);
   assert.match(warm.theme.systemCSS, /@font-face/);
   assert.equal(warm.theme.tokens.dark.surface, "#17182d");
@@ -78,6 +80,7 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
     (entry) => { entry.compiler = "old"; },
     (entry) => { entry.compiled.css = "body{}"; },
     (entry) => { entry.compiled.tokens.dark.surface = "#ffffff"; },
+    (entry) => { entry.compiled.startup.periods.night.image = "assets/morning.png"; },
     (entry) => { entry.compiled.system.dialog.width = "320px"; },
     (entry) => { entry.compiled.sources.toast = "损坏"; },
     (entry) => { entry.compiled.assets["assets/pack.png"] = "损坏"; },
@@ -91,6 +94,7 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
   }
   assert.throws(() => restoreTheme({ ...preview.theme, html: "<script></script>" }), /不支持的标签/);
   assert.throws(() => restoreTheme({ ...preview.theme, tokens: { shadow: "url(test)" } }), /tokens.shadow/);
+  assert.throws(() => restoreTheme({ ...preview.theme, startup: { image: "https://example.org/sky.png" } }), /startup.image/);
   assert.throws(() => restoreTheme({ ...preview.theme, system: { dialog: { image: "https://example.org" } } }), /system.dialog.image/);
   assert.equal(restoreTheme({ ...preview.theme, systemCSS: "body{display:none}" }).systemCSS, preview.theme.systemCSS);
   assert.throws(() => restoreTheme({ ...preview.theme, sources: { toast: "<script></script>" } }), /不支持的标签/);
@@ -125,6 +129,36 @@ test("内置包命中免下载，只有内置资源版本变化才重新下载",
   assert.equal((await loadTheme("pixel")).cached, false);
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(fetch.mock.calls[1].arguments[0], "/themes/pixel.zip?v=test-pixel");
+});
+
+test("首屏提前读取当前包，恢复复用同一笔读取，换包时忽略旧数据", async t => {
+  const key = await savePackage(await loadTheme(file));
+  const { window } = new JSDOM("", { url: "https://test.local/", runScripts: "outside-only" });
+  global.window = window;
+  t.after(() => {
+    delete global.window;
+    window.close();
+  });
+  window.indexedDB = indexedDB;
+  window.localStorage.setItem("markdock.activeTheme", "custom");
+  window.localStorage.setItem("markdock.zip", key);
+  const open = t.mock.method(indexedDB, "open");
+  const { signal } = new AbortController();
+  window.eval(startupScript);
+  assert.equal(open.mock.callCount(), 1);
+  assert.equal(window.__markdockRead.key, key);
+  const controller = new AbortController();
+  const cancelled = loadTheme(key, controller.signal);
+  controller.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.equal(window.__markdockRead.key, key);
+  assert.equal((await loadTheme(key, signal)).cached, true);
+  assert.equal(open.mock.callCount(), 1);
+  assert.equal(window.__markdockRead, undefined);
+  window.eval(startupScript);
+  await assert.rejects(loadTheme("idb:1:2", signal), /重新导入/);
+  assert.equal(open.mock.callCount(), 3);
+  assert.equal(window.__markdockRead, undefined);
 });
 
 test("IndexedDB 不可用时仍可通过旧版 Base64 保存、读取和迁移", async () => {

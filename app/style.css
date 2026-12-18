@@ -22,15 +22,50 @@ select {
 body {
   background: #fff;
 }
+html[data-start-dark] body {
+  background: #151619;
+}
 html[data-theme-loading="pending"],
 html[data-theme-loading="pending"] body {
   background: var(--theme-background, #f8f9fb);
   overflow: hidden;
 }
-html[data-theme-loading="pending"] .app {
+/* Skip layout of the server-rendered board. The iframe still needs its real viewport. */
+html[data-theme-loading="pending"] .app:not(.themed) {
+  display: none;
+}
+html[data-theme-loading="pending"] .themed {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
+}
+/* Keep the scene and empty panels above the iframe while its first frame paints. */
+html[data-theme-cover] {
+  --startup-card: color-mix(in srgb, var(--theme-background, #f8f9fb) 88%, #858595);
+  --startup-panel: color-mix(in srgb, var(--theme-background, #f8f9fb) 95%, #858595);
+}
+/* The root can paint before the streamed body arrives. Composite scenery and panels as one. */
+html[data-theme-cover]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    var(--theme-panels, none),
+    var(--startup-image, none) var(--startup-position, center) / var(--startup-size, cover) no-repeat,
+    var(--theme-background, #f8f9fb) var(--startup-gradient, none);
+  image-rendering: var(--startup-rendering, auto);
+  filter: var(--startup-filter, none);
+}
+html[data-theme-loading="pending"]::before {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme-cover]:not([data-theme-loading])::before {
+    transition: opacity var(--startup-duration, 100ms) ease-out;
+  }
 }
 button,
 input,
@@ -96,6 +131,7 @@ svg {
   color: var(--text);
   min-height: 100dvh;
 }
+html[data-start-dark] .app,
 .app[data-dark="true"] {
   color-scheme: dark;
   --bg: #151619;
@@ -411,6 +447,7 @@ article a {
   object-fit: contain;
   flex: none;
 }
+html[data-start-dark] .favicon,
 [data-dark="true"] .favicon {
   background: white;
   padding: 4px;

@@ -7,7 +7,8 @@ import { zipSync, unzipSync, strToU8 } from "fflate";
 import { JSDOM } from "jsdom";
 import { parseTheme, unpack, maxZip } from "../app/themes/parse.ts";
 import { maxPackage, maxMedia } from "../app/themes/assets.ts";
-import { finishThemeStartup, startupScript, startupTimeout } from "../app/themes/startup.ts";
+import { finishThemeStartup, saveThemeLayout, startupScript, startupTimeout } from "../app/themes/startup.ts";
+import { localTime } from "../app/themes/dynamic.ts";
 
 global.document = new JSDOM("").window.document;
 const require = createRequire(import.meta.url);
@@ -30,13 +31,14 @@ test("启动背景只接受六位十六进制颜色，兼容未配置的 v1 包"
   assert.equal(unpack(pack({ "theme.json": legacy })).background, undefined);
 });
 
-function boot(values, search = "") {
+function boot(values, search = "", setup) {
   const { window } = new JSDOM("", { url: "https://test.local/" + search, runScripts: "outside-only" });
   for (const [key, value] of Object.entries(values)) window.localStorage.setItem(key, value);
   let expire;
   window.setTimeout = (callback) => {
     expire = callback;
   };
+  setup?.(window);
   window.eval(startupScript);
   return { window, root: window.document.documentElement, expire };
 }
@@ -59,6 +61,54 @@ test("Linear、未知主题和安全模式直接显示首页，旧像素主题�
   }
 });
 
+test("Linear 首帧读取深色偏好，安全模式不加载主题，像素场景与主题时钟一致", () => {
+  const prefs = { linkspace: '{"dark":true}' };
+  const { root } = boot(prefs);
+  assert.equal(root.dataset.startDark, "");
+  assert.equal(root.dataset.themeCover, undefined);
+  const pixel = { ...prefs, "markdock.activeTheme": "pixel" };
+  const safe = boot(pixel, "?safe=1");
+  assert.equal(safe.root.dataset.startDark, "");
+  assert.equal(safe.root.dataset.scene, undefined);
+  assert.equal(safe.root.dataset.themeCover, undefined);
+  for (const hour of [5, 6, 12, 18, 22]) {
+    const { root } = boot(pixel, "", w => { w.Date.prototype.getHours = () => hour; });
+    assert.equal(root.dataset.scene, localTime(new Date(2026, 0, 1, hour)).css["data-period"]);
+    assert.equal(root.style.getPropertyValue("--startup-filter"), "brightness(66%) saturate(85%)");
+  }
+  assert.equal(boot({ markdock: "{bad" }).root.dataset.startDark, undefined);
+});
+
+test("轮廓只保存可见几何信息和纯色，校验主题、深浅、尺寸及内容，减少动态效果时立即清理", () => {
+  const key = "idb:23:1234";
+  const values = { "markdock.activeTheme": "custom", "markdock.zip": key };
+  const { window } = boot({});
+  const page = window.document.body;
+  page.style.backgroundColor = "#284362";
+  page.innerHTML = '<section class="ls-group"><button class="ls-open">https://private.invalid</button></section>';
+  page.querySelector("button").getBoundingClientRect = () => ({ x: 10, y: 35, width: 120, height: 52 });
+  page.querySelector("section").getBoundingClientRect = () => ({ x: 0, y: 2000, width: 600, height: 90 });
+  saveThemeLayout(page, key, window);
+  const stored = window.sessionStorage.getItem("markdock.startupLayout");
+  assert.doesNotMatch(stored, /private|https/);
+  const saved = JSON.parse(stored);
+  assert.deepEqual(saved.boxes, [[10, 35, 120, 52, 1]]);
+  const restore = overrides => boot(values, "", w => {
+    w.sessionStorage.setItem("markdock.startupLayout", JSON.stringify({ ...saved, ...overrides }));
+    w.matchMedia = () => ({ matches: false });
+  }).root;
+  for (const change of [{ width: 320 }, { height: 320 }, { dark: true }, { key: "pixel" },
+    { boxes: [["url(bad)", 35, 120, 52, 1]] }]) {
+    assert.equal(restore(change).style.getPropertyValue("--theme-panels"), "");
+  }
+  const root = restore({});
+  assert.equal(root.style.getPropertyValue("--theme-background"), "#284362");
+  assert.match(root.style.getPropertyValue("--theme-panels"), /10px 35px\/120px 52px/);
+  finishThemeStartup(root, true);
+  assert.equal(root.dataset.themeCover, undefined);
+  assert.equal(root.style.getPropertyValue("--theme-panels"), "");
+});
+
 test("启动超时解除遮挡，正常挂载后不会误触发超时", () => {
   for (const ready of [false, true]) {
     const { window, root, expire } = boot({ "markdock.activeTheme": "pixel" });
@@ -71,6 +121,8 @@ test("启动超时解除遮挡，正常挂载后不会误触发超时", () => {
       assert.equal(root.style.getPropertyValue("--theme-background"), "");
     }
     expire();
+    assert.equal(root.dataset.scene, undefined);
+    assert.equal(root.dataset.themeCover, undefined);
     assert.equal(root.dataset.themeLoading, ready ? undefined : "timeout");
     assert.equal(timedOut, !ready);
   }
