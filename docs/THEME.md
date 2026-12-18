@@ -257,7 +257,7 @@ v2 可选用 `theme.json` 的 `system`。下例能直接替换最小主题的配
 | `icon checkbox` | `size` 16–28px。图标可设 `strokeWidth` 1–3.5，步长 0.5。勾选框可设 `accentColor` 六位十六进制颜色 |
 | `dialog preview toast exit` | `motion` 可用 `none fade rise slide zoom` 或自定义关键帧，`duration` 0–400ms，`easing` 可用 `linear ease ease-in ease-out ease-in-out` |
 
-关键帧数组可写 1–6 帧，按时间等分。每帧可设 `x`、`y`（−32 至 32，单位为 px）、`scale`（0.85–1.05）、`opacity`（0–1）。末尾自动恢复正常位置和不透明度。手动关闭弹窗时反向播放，提交和切换面板不等待动效。系统开启「减少动态效果」时关闭这些动效。
+关键帧数组可写 1–6 帧，按时间等分。每帧可设 `x`、`y`（−32 至 32，单位为 px）、`scale`（0.85–1.05）、`opacity`（0–1）。末尾自动恢复正常位置和不透明度。点击遮罩、关闭、取消或按 Esc 时反向播放，遮罩同时淡出。弹窗默认使用 160ms 的轻微上移动效，可用 `motion: "none"` 关闭。提交和切换面板不等待动效。系统开启「减少动态效果」时关闭这些动效。
 
 例如将 `"fontFamily": "assets/trail.woff2"` 和 `"image": "assets/evening.png"` 写进 `dialog`，并把对应文件放进 ZIP。完整用法见[像素背包](../themes/pixel/theme.json)。登录、解锁、退出、删除确认、密码、关键操作和报错等文字保留系统字体。系统样式不接受任意 CSS 选择器、脚本、定位或隐藏控件的属性，每次恢复缓存均重新校验。
 
@@ -680,26 +680,95 @@ CSS 支持本地图片和 WOFF2、WOFF、TTF、OTF 字体。多倍图使用下�
 
 ## JavaScript 沙盒
 
-在最小主题的基础上，将 `theme.json` 改为下面的内容，并在 ZIP 根目录添加 UTF-8 编码的 `theme.js`。脚本声明与文件必须同时提供或同时省略。入口固定为 `theme.js`，`permissions` 可省略，当前只接受空数组。
+在[最小主题](#最小主题)的基础上，将 `theme.json` 改为下面的内容，并在 ZIP 根目录添加 UTF-8 编码的 `theme.js`。脚本声明与文件必须同时提供或同时省略。入口固定为 `theme.js`。`permissions` 可省略，默认空数组。只申请需要的权限，未知或重复权限会导致导入失败。
 
 ```json
 {
   "apiVersion": 3,
-  "name": "沙盒示例",
-  "script": { "entry": "theme.js", "permissions": [] }
+  "name": "青瓷 · 专注计数",
+  "script": {
+    "entry": "theme.js",
+    "permissions": ["events", "ui", "storage", "bookmarks", "appearance"]
+  }
 }
 ```
 
-```js
-const sum = [10, 12, 20].reduce((total, n) => total + n, 0)
-console.log("沙盒计算结果 = " + sum)
+在 `index.html` 的标题下方加入以下片段。停用脚本时保留原始文字，脚本按钮自动禁用。
+
+```html
+<section class="focus">
+  <span data-theme-id="summary">专注计数</span>
+  <ls-button name="add">完成一次</ls-button>
+  <ls-button name="reset">清零</ls-button>
+</section>
 ```
 
-打开浏览器开发者工具的控制台，预览时应看到 `[MarkDock theme.js] 沙盒计算结果 = 42`。点击「应用主题」沿用当前预览，刷新页面或取消预览恢复原主题时会重新执行。没有脚本时不创建 Worker。
+将下面的代码保存为 `theme.js`。点击「完成一次」会改变计数和进度条。应用后刷新可恢复次数。
 
-- 每次初始化使用全新的 QuickJS 环境。执行完成即释放 Worker，切换主题时也会终止尚未完成的任务。当前没有定时器、页面操作、Canvas、存储、网络、模块加载或书签接口。不要把脚本写进 HTML。
-- 脚本上限 64 KiB，QuickJS 堆上限 16 MiB，栈上限 256 KiB。引擎加载另限 10 秒，初始化执行预算为 500 毫秒，宿主在 750 毫秒后强制终止无响应的 Worker。
-- 初始化最多处理 1024 个微任务。若最后一个表达式返回 Promise，队列处理完后它必须已成功完成。成功时一次性输出最多 16 条日志。`console.log` 只读取第一个字符串参数，每条最多 256 个 UTF-16 码元，超长或非字符串参数会被忽略。
+```js
+const { on, ui, state, storage, bookmarks } = MarkDock
+function render() {
+  const n = state.get("count")
+  ui.setText("summary", "专注 " + n + " 次 · " + bookmarks.count() + " 枚书签")
+  MarkDock.style.set("--theme-progress", Math.min(n * 25, 100) + "%")
+}
+function save(n) {
+  state.set("count", n)
+  storage.set("count", n)
+}
+state.subscribe("count", render)
+on("ready", () => {
+  state.set("count", storage.get("count") ?? 0)
+  MarkDock.style.set("--theme-ink", MarkDock.appearance.accent)
+})
+on("appearance", value => MarkDock.style.set("--theme-ink", value.accent))
+on("bookmarks", render)
+on("action:add", () => save(state.get("count") + 1))
+on("action:reset", () => save(0))
+```
+
+在 `style.css` 末尾追加样式。
+
+```css
+.focus {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  margin-top: 24px; padding-bottom: 14px;
+  background: linear-gradient(var(--theme-ink), var(--theme-ink))
+    left bottom / var(--theme-progress, 0%) 3px no-repeat;
+}
+.focus span { margin-right: auto }
+.focus button { border: 1px solid currentColor; border-radius: 8px; padding: 6px 12px }
+.focus button:disabled { opacity: .5 }
+.ls-page[data-theme-count="4"] .focus span { font-weight: bold }
+```
+
+### MarkDock API
+
+编辑器可使用 [v3 类型声明](markdock.d.ts)。把文件放到开发目录，根据清单另建 `theme-env.d.ts`，例如 `declare const MarkDock: import("./markdock").MarkDockAPI<"ui" | "events" | "storage">`。两个声明文件都不放进 ZIP。
+
+`MarkDock.on(name, fn)` 和 `once(name, fn)` 返回取消订阅函数，也可以用 `off(name, fn)`。这三个函数在 `MarkDock.events` 下同样可用。`await MarkDock.events.emit("refresh", value)` 可在脚本内部派发自定义事件，不能代替系统事件或触发书签操作。
+
+| 权限 | 接口与事件 |
+|---|---|
+| 无需声明 | `ready` 在入口和微任务执行完后触发。页面隐藏、恢复时触发 `suspend`、`resume`。切换或停用时空闲脚本收到 `dispose`，回调输出会被丢弃。超时或正在执行时可直接终止，不要依赖销毁回调保存数据。 |
+| 无需声明 | `state.get(key)`、`state.set(key, value)`、`state.subscribe(key, fn)`。值为字符串、有限数字或布尔值，设为 `null` 删除。改变时同步调用订阅者，并在本批次成功后写到 `.ls-page` 的 `data-theme-键名`。状态只保留到本次会话结束。 |
+| `events` | `<ls-button name="add">完成一次</ls-button>` 生成普通按钮，点击或键盘激活时派发 `action:add`。按钮必须提供文字，不得嵌套系统操作。 |
+| `events` | `pointermove` 带有主题视口内的归一化坐标 `x y`（0–1）和像素坐标 `clientX clientY`。`MarkDock.viewport` 和 `viewport` 事件提供 `width height scrollY`。指针和视口变化按帧合并。`time` 在订阅后和每秒发送毫秒时间戳，隐藏时暂停。 |
+| `ui` | `ui.setText(id, text)` 只输出文本，别名为 `text.set`。`ui.addClass(id, name)`、`removeClass`、`toggle(id, name, enabled)` 更新普通类，保留 `ls-` 和 `md-` 前缀。 |
+| `ui` | `style.set("--theme-x", 10)` 设置主题根变量，`ui.setStyle(id, "--theme-x", 10)` 设置元素变量。仅接受 `--theme-` 前缀和简单值，如数字、百分比、十六进制颜色或长度。传入 `null` 移除覆盖。复杂表达式放到样式表中。 |
+| `appearance` | `MarkDock.appearance` 和 `appearance` 事件提供用户偏好 `dark accent layout`。 |
+| `bookmarks` | `bookmarks.count()` 和 `bookmarks.categories()` 返回当前权限下的数量。`bookmarks.stats()` 和 `bookmarks` 事件提供 `bookmarks categories starred pinned` 四个总数，不受搜索影响。不提供名称、网址、分类明细、搜索词或写操作。 |
+| `storage` | `storage.get(key)`、`set(key, value)`、`remove(key)`、`clear()` 同步读写本主题的 JSON 副本，缺失值为 `undefined`。每批成功后由宿主保存。最多 128 个键、256 KiB UTF-8 JSON，每秒最多 10 批写入。 |
+
+状态、存储、按钮、元素、自定义事件及普通类名使用小写字母开头的 1–48 位小写字母、数字和连字符。用唯一的 `data-theme-id` 标记只含文本的普通元素，例如 `span`、`p`、`div`。按钮和目标可放在首页、搜索、导航、空状态、无结果、无星标、加载模板中，不能放在循环、系统操作或菜单中。脚本无法访问 DOM、宿主表单、浏览器存储、网络或后端接口。目前不支持定时器、Canvas 和模块加载。
+
+### 预览与资源限制
+
+「外观设置 → 启用主题脚本」默认开启，设置保存在当前浏览器，适用于所有主题。关闭后立即撤销脚本对界面的修改。重新打开会重新初始化。无脚本或已停用时不创建 Worker。预览与应用共用一次会话。预览只在内存中写入，取消即丢弃，应用后才持久化。存储按完整 ZIP 的 SHA-256 隔离，同名包和重新打包后字节不同的版本不会共用数据。
+
+- 脚本上限 64 KiB，QuickJS 堆上限 16 MiB，栈上限 256 KiB。引擎加载另限 10 秒，初始化执行预算 500 毫秒，单次事件 30 毫秒。宿主额外留出 250 毫秒后强制终止无响应的 Worker。
+- 每批最多处理 1024 个微任务、64 次界面或状态变更。入口最后表达式及事件回调返回的 Promise 必须在本批次内成功完成。每个会话最多修改 256 个不同字段。状态字符串最长 256 个 UTF-16 码元，文本 2048 个，变量值 128 个。
+- `console.log` 只读取第一个字符串参数，控制台前缀为 `[MarkDock theme.js]`。每次会话最多 16 条，每条最多 256 个 UTF-16 码元，超长或非字符串参数会被忽略。
 - 包结构或权限声明无效时拒绝导入。脚本语法错误、运行失败、超时或浏览器不支持 Worker / WASM 时保留静态页面，预览条或外观设置会提示原因。可用 `/?safe=1` 跳过主题恢复。
 
 ## 文件及权限

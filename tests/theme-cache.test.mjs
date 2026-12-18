@@ -112,10 +112,14 @@ test("v3 脚本只取自原 ZIP，编译缓存不能添加或替换脚本", asyn
   await editEntry(key, (entry) => {
     assert.equal(entry.compiled.script, undefined);
     entry.compiled.script = "throw 1";
+    entry.compiled.permissions = ["bookmarks", "storage"];
+    entry.compiled.storageId = "fake";
   });
   const warm = await loadTheme(key);
   assert.equal(warm.cached, true);
   assert.equal(warm.theme.script, source);
+  assert.deepEqual(warm.theme.permissions, []);
+  assert.equal(warm.theme.storageId, undefined);
   assert.equal(restoreTheme({ ...warm.theme, script: "throw 1" }).script, undefined);
   assert.throws(() => restoreTheme({ ...warm.theme, apiVersion: 4 }), /apiVersion/);
   const legacy = await savePackage(await loadTheme(file));

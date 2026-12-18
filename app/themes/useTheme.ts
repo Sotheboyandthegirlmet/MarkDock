@@ -3,38 +3,32 @@ import { useEffect, useState } from "react";
 import { discardPackage, loadTheme, pixelURL, savePackage, type LoadedTheme } from "./cache";
 import { activeKey, backgroundKey, finishThemeStartup, saveStartup, startupKey, startupTimeout, storageKey } from "./startup";
 import { maxZip } from "./assets";
-import { runScript } from "./sandbox/runtime";
+const scriptsKey = "markdock.themeScripts";
 
-const scriptErrors = {
-  unavailable: "浏览器无法启动主题沙盒",
-  timeout: "主题脚本运行超时",
-  script: "主题脚本异常或超出资源限制",
-};
-
-function useThemeScript(theme: LoadedTheme["theme"] | null) {
+function useScriptPreference() {
+  const [enabled, setEnabled] = useState(true);
+  const [saveError, setSaveError] = useState("");
   const [issue, setIssue] = useState("");
   const [warning, setWarning] = useState("");
   useEffect(() => {
-    setIssue("");
-    setWarning("");
-    if (theme?.apiVersion !== 3 || !theme.script) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const stop = runScript(theme.script, (result) => {
-      if (result.type === "complete") {
-        for (const line of result.logs) console.info("[MarkDock theme.js]", line);
-        return;
-      }
-      const message = scriptErrors[result.reason] + "，已保留静态主题";
-      setIssue(message);
-      setWarning(message);
-      timer = setTimeout(() => setWarning(""), 5000);
-    });
-    return () => {
-      clearTimeout(timer);
-      stop();
-    };
-  }, [theme]);
-  return { issue, warning };
+    try { setEnabled(localStorage.getItem(scriptsKey) !== "off"); } catch { setEnabled(false); }
+  }, []);
+  useEffect(() => {
+    setWarning(issue);
+    if (!issue) return;
+    const timer = setTimeout(() => setWarning(""), 5000);
+    return () => clearTimeout(timer);
+  }, [issue]);
+  function toggle(value: boolean) {
+    setEnabled(value);
+    try {
+      localStorage.setItem(scriptsKey, value ? "on" : "off");
+      setSaveError("");
+    } catch {
+      setSaveError("浏览器无法保存脚本开关，本次切换仅在当前页面生效");
+    }
+  }
+  return { enabled, toggle, issue, warning, saveError, report: setIssue };
 }
 
 function resetSelection() {
@@ -102,7 +96,7 @@ export function useTheme() {
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const theme = preview?.theme ?? active?.theme ?? null;
-  const script = useThemeScript(theme);
+  const script = useScriptPreference();
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -214,8 +208,9 @@ export function useTheme() {
       setIssue("");
     },
     busy,
-    issue: issue || script.issue,
-    scriptWarning: preview ? "" : script.warning,
+    script,
+    issue: issue || script.saveError || (theme?.script ? script.issue : ""),
+    scriptWarning: preview || !theme?.script ? "" : script.warning,
     saved,
     pixel: pixelURL,
   };

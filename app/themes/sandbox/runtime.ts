@@ -1,29 +1,66 @@
-import { executionMs, isReply, validSource, type Result, type Run } from "./protocol.ts";
+import {
+  eventMs, executionMs, isEvent, isReply, isRun, type Config, type Result, type Run, type ThemeEvent,
+} from "./protocol.ts";
 
-export function runScript(source: string, onResult: (result: Result) => void) {
+export function runScript(source: string, config: Config, onResult: (result: Result) => void) {
+  const run: Run = { type: "run", source, config };
+  const queue: ThemeEvent[] = [];
   let worker: Worker | undefined;
   let timer: ReturnType<typeof setTimeout>;
-  let running = false;
-  let stopped = false;
-  function stop() {
-    if (stopped) return;
-    stopped = true;
+  let phase: "loading" | "busy" | "idle" | "disposing" | "stopped" = "loading";
+
+  function terminate() {
+    if (phase === "stopped") return;
+    phase = "stopped";
     clearTimeout(timer);
+    queue.length = 0;
     worker?.terminate();
   }
-  function finish(result: Result) {
-    if (stopped) return;
-    stop();
-    onResult(result);
+  function fail(reason: Extract<Result, { type: "failed" }>["reason"]) {
+    if (phase === "stopped") return;
+    const silent = phase === "disposing";
+    terminate();
+    if (!silent) onResult({ type: "failed", reason });
   }
-  const unavailable = () => finish({ type: "failed", reason: "unavailable" });
-  if (!validSource(source)) {
-    finish({ type: "failed", reason: "script" });
-    return stop;
+  const unavailable = () => fail("unavailable");
+  function post(message: Run | ThemeEvent, budget: number) {
+    clearTimeout(timer);
+    // Also terminate if WASM stops yielding to the interrupt handler.
+    timer = setTimeout(() => fail("timeout"), budget + 250);
+    try {
+      worker!.postMessage(message);
+    } catch {
+      unavailable();
+    }
+  }
+  function pump() {
+    if (phase !== "idle" || !queue.length) return;
+    phase = "busy";
+    post(queue.shift()!, eventMs);
+  }
+  function send(event: ThemeEvent) {
+    if (phase === "stopped" || phase === "disposing" || !isEvent(event, config.permissions)) return;
+    // Preserve clicks and lifecycle order. Coalesce bursts of pointer, resize and data updates.
+    if (event.name !== "action" && event.name !== "suspend" && event.name !== "resume") {
+      const index = queue.findIndex((item) => item.name === event.name);
+      if (index !== -1) queue.splice(index, 1);
+    }
+    if (queue.length >= 32) return fail("timeout");
+    queue.push(event);
+    pump();
+  }
+  function stop() {
+    if (phase === "disposing" || phase === "stopped") return;
+    if (phase !== "idle") return terminate();
+    phase = "disposing";
+    post({ name: "dispose" }, eventMs);
+  }
+  if (!isRun(run)) {
+    fail("script");
+    return { stop, send };
   }
   try {
     worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: "markdock-theme" });
-    // Loading local chunks and compiling WASM is separate from guest execution time.
     timer = setTimeout(unavailable, 10_000);
     worker.onerror = (event) => {
       event.preventDefault();
@@ -31,23 +68,23 @@ export function runScript(source: string, onResult: (result: Result) => void) {
     };
     worker.onmessageerror = unavailable;
     worker.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (stopped) return;
-      if (!isReply(data)) return unavailable();
-      if (data.type === "failed") return finish(data);
-      if (data.type === "complete") return running ? finish(data) : unavailable();
-      if (running) return unavailable();
-      running = true;
-      clearTimeout(timer);
-      // Terminate even if WASM stops yielding to the QuickJS interrupt handler.
-      timer = setTimeout(() => finish({ type: "failed", reason: "timeout" }), executionMs + 250);
-      try {
-        worker?.postMessage({ type: "run", source } satisfies Run);
-      } catch {
-        unavailable();
+      if (phase === "stopped") return;
+      if (phase === "disposing") return terminate();
+      if (!isReply(data, config.permissions)) return unavailable();
+      if (data.type === "failed") return fail(data.reason);
+      if (data.type === "ready") {
+        if (phase !== "loading") return unavailable();
+        phase = "busy";
+        return post(run, executionMs);
       }
+      if (phase !== "busy") return unavailable();
+      clearTimeout(timer);
+      phase = "idle";
+      onResult(data);
+      pump();
     };
   } catch {
     unavailable();
   }
-  return stop;
+  return { stop, send };
 }

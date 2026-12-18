@@ -58,7 +58,7 @@ export function unpack(bytes: Uint8Array) {
       typeof meta.name === "string" && meta.name.trim() && meta.name.length <= 40,
     "请检查主题名和 apiVersion",
   );
-  const script = readScript(meta, files["theme.js"]);
+  const script = readScript(meta, files["theme.js"], bytes);
   const sources: CompiledTheme["sources"] = {};
   const assets: Assets = {};
   for (const [name, file] of Object.entries(files)) {
@@ -115,7 +115,9 @@ export function unpack(bytes: Uint8Array) {
   const startup = parseStartup(meta.startup, meta.apiVersion, assets);
   return {
     apiVersion: meta.apiVersion as CompiledTheme["apiVersion"],
-    script,
+    script: script?.script,
+    permissions: script?.permissions ?? [],
+    storageId: script?.storageId,
     name: meta.name as string,
     pixelChrome: meta.apiVersion === 1 && meta.chrome === "pixel",
     tokens: parseTokens(meta.tokens, meta.apiVersion),

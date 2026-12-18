@@ -589,6 +589,18 @@ dialog::backdrop {
   background: #13152a55;
   backdrop-filter: blur(3px);
 }
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    --md-from: translateY(8px);
+    animation: var(--md-enter, md-enter) var(--md-duration, 160ms) var(--md-easing, ease-out) both;
+  }
+  dialog[open][inert]::backdrop {
+    animation: md-backdrop-out var(--dismiss-duration, 160ms) ease-in both;
+  }
+}
+@keyframes md-backdrop-out {
+  to { opacity: 0 }
+}
 form {
   display: flex;
   flex-direction: column;
@@ -1391,7 +1403,7 @@ p[role="alert"],
 #md-system .previewBar { justify-content: flex-end }
 #md-system .previewBar button { min-height: 32px; max-width: 100%; white-space: normal }
 #md-system .toast { --md-rest: translateX(-50%) }
-#md-system :is(dialog[open], .toast, .themeExit, .previewBar) {
+#md-system :is(.toast, .themeExit, .previewBar) {
   animation: var(--md-enter, none) var(--md-duration, 160ms) var(--md-easing, ease-out) both;
 }
 @keyframes md-enter {

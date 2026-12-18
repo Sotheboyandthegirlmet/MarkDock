@@ -229,7 +229,12 @@ test("v3 继承 v2 模板能力，脚本只能由清单显式声明，禁止内�
   for (const apiVersion of [1, 2]) {
     assert.throws(() => unpack(v3({ "theme.json": manifest(entry, apiVersion) })), /apiVersion 3/);
   }
-  for (const script of [undefined, null, "theme.js", { entry: "./theme.js" }, { ...entry, permissions: ["storage"] },
+  const grants = ["events", "ui", "bookmarks", "appearance", "storage"];
+  const granted = unpack(v3({ "theme.json": manifest({ ...entry, permissions: grants }) }));
+  assert.deepEqual(granted.permissions, grants);
+  assert.match(granted.storageId, /^[a-f0-9]{64}$/);
+  for (const script of [undefined, null, "theme.js", { entry: "./theme.js" }, { ...entry, permissions: ["network"] },
+    { ...entry, permissions: ["storage", "storage"] }, { ...entry, permissions: "ui" },
     { entry: "https://example.org/theme.js" }, { ...entry, extra: true }]) {
     assert.throws(() => unpack(v3({ "theme.json": manifest(script) })), /入口|权限/);
   }
@@ -240,6 +245,11 @@ test("v3 继承 v2 模板能力，脚本只能由清单显式声明，禁止内�
   assert.throws(() => unpack(v3({ "scripts/other.js": strToU8("42") })), /不支持的文件/);
   for (const tag of ["<script>42</script>", '<div onclick="x"></div>']) {
     await assert.rejects(parseTheme(v3({ "index.html": strToU8(html + tag) })), /不支持/);
+  }
+  for (const tag of ['<ls-button name="go!">Go</ls-button>', '<ls-button name="go"><ls-action name="settings">设置</ls-action></ls-button>',
+    '<div data-theme-id="clock"></div><p data-theme-id="clock"></p>',
+    '<span data-theme-id="clock"><ls-action name="settings">设置</ls-action></span>']) {
+    await assert.rejects(parseTheme(v3({ "index.html": strToU8(html + tag) })), /脚本控件|嵌套|data-theme-id/);
   }
 });
 
@@ -396,4 +406,37 @@ test("文档示例可以与最小首页组合并通过缓存复验", async () =>
   const { restoreTheme } = await import("../app/themes/template.ts");
   assert.deepEqual(restoreTheme(theme).layouts, theme.layouts);
   assert.throws(() => restoreTheme({ ...theme, sources: { "dialogs/login.html": "<input>" } }), /login.html/);
+});
+
+test("主题 API 文档示例可以直接组包、预览和恢复，读写限于同一 ZIP", async () => {
+  const docs = readFileSync("docs/THEME.md", "utf8").replaceAll("\r\n", "\n");
+  const code = (heading, lang) => docs.split("## " + heading + "\n")[1].split("\n## ")[0]
+    .split("```" + lang + "\n")[1].split("```")[0];
+  const minimal = (lang) => code("最小主题", lang);
+  const example = (lang) => code("JavaScript 沙盒", lang);
+  const files = {
+    "theme.json": strToU8(example("json")),
+    "index.html": strToU8(minimal("html").replace("</h1>", "</h1>\n" + example("html"))),
+    "style.css": strToU8(minimal("css") + example("css")),
+    "theme.js": strToU8(example("js")),
+  };
+  const bytes = zipSync(files);
+  const theme = await parseTheme(bytes);
+  const { restoreScript } = await import("../app/themes/sandbox/script.ts");
+  const restored = restoreScript(bytes);
+  assert.deepEqual(restored.permissions, theme.permissions);
+  assert.equal(restored.storageId, theme.storageId);
+  assert.notEqual(restoreScript(zipSync({ ...files, "style.css": strToU8("") })).storageId, theme.storageId);
+  const { loadEngine, createSession } = await import("../app/themes/sandbox/engine.ts");
+  const session = createSession(await loadEngine(), { type: "run", source: restored.script, config: {
+    permissions: restored.permissions, storage: '{"count":1}', bookmarks: { bookmarks: 6, categories: 2, pinned: 0, starred: 1 },
+    appearance: { accent: "#6558df", layout: "grid", dark: false }, viewport: { width: 800, height: 600, scrollY: 0 },
+  } });
+  try {
+    assert.ok(session.execute().changes.some((change) => change.value === "专注 1 次 · 6 枚书签"));
+    assert.equal(session.execute({ name: "action", value: "add" }).storage, '{"count":2}');
+    assert.equal(session.execute({ name: "action", value: "reset" }).storage, '{"count":0}');
+  } finally {
+    session.dispose();
+  }
 });

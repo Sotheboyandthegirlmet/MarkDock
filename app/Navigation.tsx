@@ -110,6 +110,13 @@ const titles = {
   copy: "复制链接",
 };
 
+function onBackdrop(event: React.MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false;
+  const rect = event.currentTarget.getBoundingClientRect();
+  return event.clientX < rect.left || event.clientX >= rect.right ||
+    event.clientY < rect.top || event.clientY >= rect.bottom;
+}
+
 function SymbolIcon({ symbol }: { symbol: Category["symbol"] }) {
   const Icon = icons[symbol];
   return (
@@ -350,6 +357,7 @@ export default function Navigation({ initial }: { initial: Board }) {
   }
   const search = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdropDown = useRef(false);
   const { book, cat, type } = modal || {};
   const selected = categories.find((c) => c.id === filter);
   const title = filter === "starred" ? "星标书签" : (selected?.name ?? "全部书签");
@@ -381,9 +389,15 @@ export default function Navigation({ initial }: { initial: Board }) {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
-  useEffect(() => {
-    if (modal) dialog.current?.showModal();
-    else dialog.current?.close();
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    backdropDown.current = false;
+    if (modal) node.showModal();
+    else {
+      node.close();
+      node.inert = false;
+      node.style.removeProperty("--dismiss-duration");
+    }
   }, [modal]);
   function customize(change: Partial<typeof prefs>) {
     const value = { ...prefs, ...change };
@@ -424,17 +438,17 @@ export default function Navigation({ initial }: { initial: Board }) {
   function dismiss() {
     const node = dialog.current;
     if (pending || !node || node.inert) return;
-    const entry = system && node.getAnimations().find((animation) =>
+    const entry = node.getAnimations?.().find((animation) =>
       animation instanceof CSSAnimation && animation.animationName.startsWith("md-enter"));
     if (!entry || !entry.currentTime) return open(null);
     // Keep the native modal in the top layer until the exit finishes. Never delay
     // submitting a form, switching panels or changing themes.
+    // ::backdrop is a separate top-layer box. Fade it for the remaining
+    // duration even when dismissing halfway through the entrance.
+    node.style.setProperty("--dismiss-duration", Number(entry.currentTime) + "ms");
     node.inert = true;
     entry.reverse();
-    const finish = () => {
-      node.inert = false;
-      open(null);
-    };
+    const finish = () => open(null);
     entry.finished.then(finish, finish);
   }
   function manage(next: Modal) {
@@ -845,6 +859,8 @@ export default function Navigation({ initial }: { initial: Board }) {
         <>
           <ThemePage
             theme={theme}
+            scriptsEnabled={themes.script.enabled}
+            reportScript={themes.script.report}
             startupKey={themes.startupKey}
             site={site}
             frame={frame}
@@ -882,7 +898,7 @@ export default function Navigation({ initial }: { initial: Board }) {
           {themes.preview ? (
             <PreviewBar issue={themes.issue} layout={theme.layouts.preview} fields={{
               name: (
-                <strong className="truncate">{theme.name}</strong>
+                <strong className="truncate">{theme.name}{theme.script && !themes.script.enabled ? " · 脚本已停用" : ""}</strong>
               ),
               cancel: (
                 <button disabled={themes.busy} onClick={themes.cancel}>取消预览</button>
@@ -1110,6 +1126,7 @@ export default function Navigation({ initial }: { initial: Board }) {
       {!inFrame && controls()}
       <dialog
         ref={dialog}
+        closedby="closerequest"
         data-modal={type}
         data-protected={deleting || type === "login" || type === "unlock" || type === "logout" || undefined}
         aria-labelledby="modalTitle"
@@ -1117,8 +1134,14 @@ export default function Navigation({ initial }: { initial: Board }) {
           e.preventDefault();
           dismiss();
         }}
+        onPointerDown={(e) => {
+          backdropDown.current = onBackdrop(e);
+          if (backdropDown.current) e.preventDefault();
+        }}
+        onPointerCancel={() => { backdropDown.current = false; }}
         onClick={(e) => {
-          if (e.target === dialog.current) dismiss();
+          if (backdropDown.current && onBackdrop(e)) dismiss();
+          backdropDown.current = false;
         }}
       >
         {type && (
@@ -1197,6 +1220,20 @@ export default function Navigation({ initial }: { initial: Board }) {
                         />
                       </label>
                     </div>
+                    <label className="toggle">
+                      启用主题脚本
+                      <input
+                        type="checkbox"
+                        checked={themes.script.enabled}
+                        onChange={(e) => themes.script.toggle(e.target.checked)}
+                      />
+                    </label>
+                    {theme?.script && !!theme.permissions.length && (
+                      <small>脚本权限 · {theme.permissions.map((name) => ({
+                        events: "交互与时间", ui: "主题元素", storage: "独立存储",
+                        bookmarks: "书签统计", appearance: "外观",
+                      })[name]).join("、")}</small>
+                    )}
                     {themes.issue && <p role="alert">{themes.issue}</p>}
                   </>
                 ),

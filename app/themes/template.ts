@@ -4,6 +4,8 @@ import { parseTokens, type ThemeTokens } from "./tokens.ts";
 import { layoutNames, layoutPath, parseLayout, type Layout, type LayoutName } from "./layouts.ts";
 import { compileSystem } from "./system.ts";
 import { parseStartup, type Startup } from "./startupConfig.ts";
+import { validName } from "./sandbox/protocol.ts";
+import type { readScript } from "./sandbox/script.ts";
 
 const tags = new Set(
   "div main header footer section nav aside h1 h2 h3 p span strong em small b i ul li br hr".split(" "),
@@ -24,7 +26,7 @@ const conditions = new Set((
   "sort-default sort-name sort-latest has-pins has-bookmarks has-categories first last"
 ).split(" "));
 const commands = new Set("open copy pin move-first sort-bookmarks star edit delete toggle-category add-bookmark sort-categories".split(" "));
-const controls = "ls-action,ls-command,ls-open,ls-more,ls-grip,ls-filter,ls-jump,ls-toggle,ls-clear";
+const controls = "ls-action,ls-command,ls-open,ls-more,ls-grip,ls-filter,ls-jump,ls-toggle,ls-clear,ls-button";
 const required = {
   search: ["ls-input"],
   category: ["ls-toggle", "ls-more"],
@@ -64,6 +66,7 @@ type Context = {
   apiVersion: ThemeVersion;
   classes: Set<string>;
   ids: Set<string>;
+  targets: Set<string>;
   assets: Assets;
   props: Map<Element, NativeProps>;
 };
@@ -80,16 +83,30 @@ function fragment(html: string, context: Context, component?: ComponentName) {
     const tag = el.localName;
     if (component === "category" || component === "bookmark" || component === "states/empty-group")
       requireValid(!el.hasAttribute("id") && !["audio", "video"].includes(tag), "循环模板不允许 id 或播放器");
-    const allowed = component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion >= 2 && pageSlots.has(tag));
+    const button = context.apiVersion === 3 && tag === "ls-button";
+    const allowed = button || (component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion >= 2 && pageSlots.has(tag)));
     if (context.apiVersion >= 2 && !allowed) {
       context.props.set(el, nativeProps(el, tags.has(tag), context.assets, context.ids));
     } else {
       requireValid((tags.has(tag) || allowed) && !el.closest("svg"), "不支持的标签：" + tag);
       for (const attr of el.attributes)
         requireValid(
-          attr.name === "class" || (attr.name === "name" && ["ls-action", "ls-if", "ls-icon", "ls-command", "ls-menu-items"].includes(tag)),
+          attr.name === "class" || (attr.name === "name" && (button || ["ls-action", "ls-if", "ls-icon", "ls-command", "ls-menu-items"].includes(tag))),
           "不支持的属性：" + attr.name,
         );
+    }
+    if (context.apiVersion === 3 && (button || el.hasAttribute("data-theme-id"))) {
+      const id = el.getAttribute(button ? "name" : "data-theme-id");
+      requireValid(validName(id) && !el.closest("ls-groups,ls-categories,ls-menu-items,summary") &&
+        (!component || ["search", "dock", "states/empty", "states/no-results", "states/no-starred", "states/loading"].includes(component)),
+        "脚本控件名称或位置无效，请放在非循环模板中");
+      if (button) {
+        requireValid(el.textContent?.trim() && !el.querySelector("ls-search,ls-dock,ls-category"), "ls-button 需要独立的按钮文字");
+      } else {
+        requireValid(!context.targets.has(id) && tags.has(tag) && !["br", "hr"].includes(tag) && !el.children.length &&
+          !el.closest(controls), "data-theme-id 只能标记唯一的普通文本元素");
+        context.targets.add(id);
+      }
     }
     if (allowed && !["ls-if", "ls-icon", "ls-favicon"].includes(tag))
       requireValid(!el.closest("details,progress,meter,video,audio"), "系统组件不能放在折叠或替代内容中");
@@ -194,7 +211,7 @@ function hasSettings(root: DocumentFragment) {
 export function parseTemplate(html: string, apiVersion: ThemeVersion, sources: Sources = {}, assets: Assets = {}) {
   requireValid(isThemeVersion(apiVersion), "不支持的 apiVersion");
   const classes = new Set<string>();
-  const context: Context = { apiVersion, classes, assets, ids: new Set(), props: new Map() };
+  const context: Context = { apiVersion, classes, assets, ids: new Set(), targets: new Set(), props: new Map() };
   const root = fragment(html, context);
   for (const el of root.querySelectorAll("*")) {
     const tag = el.localName;
@@ -264,13 +281,15 @@ export function parseTemplate(html: string, apiVersion: ThemeVersion, sources: S
   return { root, components, layouts, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props };
 }
 
-export function restoreTheme(compiled: CompiledTheme, script?: string) {
+export function restoreTheme(compiled: CompiledTheme, entry?: ReturnType<typeof readScript>) {
   const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
   const tokens = parseTokens(compiled.tokens, compiled.apiVersion);
   const systemCSS = compileSystem(compiled.system, compiled.apiVersion, compiled.assets);
   const startup = parseStartup(compiled.startup, compiled.apiVersion, compiled.assets);
   // Never accept executable code from the compiled output cache.
-  return { ...compiled, script: compiled.apiVersion === 3 ? script : undefined, startup, tokens, systemCSS, ...template };
+  const script = compiled.apiVersion === 3 ? entry : undefined;
+  return { ...compiled, script: script?.script, permissions: script?.permissions ?? [], storageId: script?.storageId,
+    startup, tokens, systemCSS, ...template };
 }
 
 export type Theme = ReturnType<typeof restoreTheme>;

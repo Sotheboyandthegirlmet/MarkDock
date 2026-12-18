@@ -15,6 +15,8 @@ import { componentStyles } from "./componentStyles";
 import { assetType } from "./assets";
 import type { NativeProps } from "./markup";
 import type { ThemeVariables } from "./tokens";
+import { mountScript } from "./sandbox/bridge";
+import { createScriptView, type ScriptView } from "./sandbox/view";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
 type ComponentData = {
@@ -39,6 +41,8 @@ type RenderScope = {
 
 type Props = {
   theme: Theme;
+  scriptsEnabled: boolean;
+  reportScript: (issue: string) => void;
   startupKey?: string;
   site: Site;
   frame: RefObject<HTMLIFrameElement | null>;
@@ -125,6 +129,16 @@ function ThemeMedia({ tag, assets, attributes, className, children }: {
   return createElement(tag, { ...rest, className, ref }, children);
 }
 
+function ScriptTarget({ view, id, tag, attributes, className, children }: {
+  view: ScriptView; id: string; tag: string; attributes: NativeProps; className: string; children: ReactNode;
+}) {
+  const item = useSyncExternalStore(view.subscribe, () => view.read(id));
+  const classes = new Set(className.split(/\s+/).filter(Boolean));
+  item?.classes?.forEach((active, key) => active ? classes.add(key) : classes.delete(key));
+  const style = item?.style ? { ...(attributes.style as React.CSSProperties), ...item.style } : attributes.style;
+  return createElement(tag, { ...attributes, className: [...classes].join(" "), style }, item?.text ?? children);
+}
+
 export default function ThemePage(props: Props) {
   const { theme, groups, menu, admin, query } = props;
   const defaults = theme.apiVersion >= 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
@@ -165,6 +179,27 @@ export default function ThemePage(props: Props) {
   const commands = dockCommands(actions, actions.layout);
   const starred = bookmarks.filter((b) => b.starred).length;
   const pinned = bookmarks.filter((b) => b.pin !== null).length;
+  const { scriptsEnabled, reportScript } = props;
+  const view = useMemo(createScriptView, [theme, body, scriptsEnabled]);
+  const controller = useRef<ReturnType<typeof mountScript>>(undefined);
+  const [ready, setReady] = useState(false);
+  const snapshot = {
+    preview: props.preview,
+    appearance: { dark, accent: props.accent, layout: actions.layout },
+    bookmarks: { bookmarks: bookmarks.length, categories: categories.length, starred, pinned },
+  };
+  useLayoutEffect(() => {
+    reportScript("");
+    setReady(false);
+    if (!page.current || !body || !scriptsEnabled || theme.apiVersion !== 3 || !theme.script) return;
+    controller.current = mountScript(page.current, theme, view, snapshot, reportScript, setReady);
+    return () => {
+      controller.current?.stop();
+      controller.current = undefined;
+    };
+    // Applying this preview and updating board data must keep the same VM.
+  }, [theme, body, scriptsEnabled, view, reportScript]);
+  useLayoutEffect(() => { controller.current?.update(snapshot); });
   const directory = useMemo(() => {
     if (!theme.root.querySelector("ls-categories")) return [];
     const byId = new Map<number, Bookmark[]>();
@@ -250,6 +285,10 @@ export default function ThemePage(props: Props) {
       const attributes = theme.props.get(el);
       const tag = el.localName;
       switch (tag) {
+        case "ls-button":
+          return <button type="button" key={i} className={className} data-theme-action={name}
+            disabled={!ready || !theme.permissions.includes("events")}
+            onClick={() => controller.current?.action(name)}>{render(el, scope)}</button>;
         case "ls-dock":
           return null;
         case "ls-logo":
@@ -494,6 +533,9 @@ export default function ThemePage(props: Props) {
         case "hr":
           return createElement(tag, { key: i, className, ...attributes });
         default:
+          if (theme.apiVersion === 3 && typeof attributes?.["data-theme-id"] === "string")
+            return <ScriptTarget key={i} view={view} id={attributes["data-theme-id"]} tag={tag}
+              attributes={attributes} className={className}>{render(el, scope)}</ScriptTarget>;
           return createElement(tag, { key: i, className, ...attributes }, render(el, scope));
       }
     });

@@ -50,12 +50,13 @@ async function testOrigin(t) {
   throw new Error("测试服务启动失败");
 }
 
-function theme(source) {
+function theme(source, permissions = [], markup = "") {
   const files = unzipSync(readFileSync("public/themes/pixel.zip"));
   const meta = JSON.parse(new TextDecoder().decode(files["theme.json"]));
   meta.apiVersion = 3;
   meta.name = "沙盒测试";
-  meta.script = { entry: "theme.js" };
+  meta.script = { entry: "theme.js", permissions };
+  if (markup) files["index.html"] = strToU8(markup + new TextDecoder().decode(files["index.html"]));
   files["theme.json"] = strToU8(JSON.stringify(meta));
   files["theme.js"] = strToU8(source);
   return { name: "v3.zip", mimeType: "application/zip", buffer: Buffer.from(zipSync(files)) };
@@ -112,4 +113,144 @@ test("生产包在仅允许本站请求的 Chromium 内运行 v3，预览、缓�
   assert.equal(workers.length, 4);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
+});
+
+test("主题 API 在真实 Worker 中更新页面，预览隔离，停用、重启和事件错误恢复静态内容", async (t) => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [], workers = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("worker", (w) => workers.push(w));
+  const frame = page.frameLocator("iframe.themeFrame");
+  const settings = '[data-action="settings"]';
+  const toggle = page.getByLabel("启用主题脚本");
+  const value = frame.locator('[data-theme-id="counter"]');
+  const button = frame.locator('[data-theme-action="add"]');
+  const file = theme(`
+    const { on, storage, state, ui, bookmarks } = MarkDock;
+    on("ready", () => {
+      if (Object.keys(bookmarks.stats()).sort().join() !== "bookmarks,categories,pinned,starred" || !bookmarks.count()) throw 1;
+      state.set("count", storage.get("count") || 0);
+      ui.addClass("counter", "active");
+      ui.setStyle("counter", "--theme-accent", "#eee");
+      MarkDock.style.set("--theme-scale", 2);
+    });
+    state.subscribe("count", n => ui.setText("counter", "<b>" + n + "</b>"));
+    on("action:add", () => {
+      state.set("count", state.get("count") + 1);
+      storage.set("count", state.get("count"));
+    });
+    on("action:fail", () => { while(true){} });
+    on("time", t => state.set("tick", t));
+    on("pointermove", p => state.set("x", p.clientX));
+    on("viewport", v => state.set("width", v.width));
+    on("appearance", a => state.set("dark", a.dark));
+  `, ["events", "bookmarks", "ui", "storage", "appearance"], `
+    <div style="padding:40px">
+      <span data-theme-id="counter">静态</span>
+      <ls-button name="add">加一</ls-button>
+      <ls-button name="fail">超时</ls-button>
+    </div>`);
+  const upload = () => page.getByLabel("导入主题 ZIP").setInputFiles(file);
+  const count = (n) => frame.locator('.ls-page[data-theme-count="' + n + '"]').waitFor();
+  await page.goto(origin);
+  await page.locator(settings).click();
+  await upload();
+  await count(0);
+  await button.click();
+  await count(1);
+  assert.equal(await value.innerText(), "<b>1</b>");
+  assert.equal(await value.locator("b").count(), 0);
+  assert.equal(await value.getAttribute("class"), "active");
+  assert.equal(await value.evaluate((el) => el.style.getPropertyValue("--theme-accent")), "#eee");
+  await page.getByText("取消预览", { exact: true }).click();
+  await page.locator(settings).click();
+  await upload();
+  await count(0);
+  await button.click();
+  await count(1);
+  await page.getByText("应用主题", { exact: true }).click();
+  await page.locator(".previewBar").waitFor({ state: "detached" });
+  await page.reload();
+  await count(1);
+  await page.setViewportSize({ width: 970, height: 820 });
+  await page.mouse.move(314, 216);
+  await frame.locator('.ls-page[data-theme-tick][data-theme-x="314"][data-theme-width="970"]').waitFor();
+  await frame.locator("input").first().fill("GitHub");
+  assert.equal(await value.innerText(), "<b>1</b>");
+  await frame.locator(settings).click();
+  await page.getByLabel("深色模式").check();
+  await frame.locator('.ls-page[data-theme-dark="true"]').waitFor();
+  await toggle.uncheck();
+  assert.equal(await value.innerText(), "静态");
+  assert.ok(await button.isDisabled());
+  assert.equal(await frame.locator(".ls-page").evaluate((el) => el.style.getPropertyValue("--theme-scale")), "");
+  await page.reload();
+  await value.waitFor();
+  assert.equal(workers.length, 3);
+  await frame.locator(settings).click();
+  await toggle.check();
+  await count(1);
+  await page.mouse.click(8, 8);
+  await frame.locator('[data-theme-action="fail"]').click();
+  await page.getByRole("alert").filter({ hasText: /超时/ }).waitFor();
+  assert.equal(await value.innerText(), "静态");
+  assert.ok(await button.isDisabled());
+  await frame.locator(".ls-open").first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("点击遮罩、关闭、取消和 Escape 都保留弹窗及遮罩的退场动画，减少动态效果立即关闭", async (t) => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: "no-preference" });
+  page.setDefaultTimeout(5000);
+  await page.goto(origin);
+  const settings = '[data-action="settings"]';
+  const dialog = page.locator("dialog[open]");
+  async function dismiss(click) {
+    await dialog.evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map(a => a.finished));
+      window.exitFrames = [];
+      function sample() {
+        if (!node.open) return;
+        if (node.inert) window.exitFrames.push([
+          Number(getComputedStyle(node).opacity), Number(getComputedStyle(node, "::backdrop").opacity),
+        ]);
+        requestAnimationFrame(sample);
+      }
+      sample();
+    });
+    await click();
+    await dialog.waitFor({ state: "detached" });
+    const frames = await page.evaluate(() => window.exitFrames);
+    for (const i of [0, 1]) assert.ok(frames.some(pair => pair[i] > 0 && pair[i] < 1), JSON.stringify(frames));
+  }
+  const backdrop = () => page.mouse.click(8, 8);
+  await page.locator(settings).click();
+  await page.locator("#modalTitle").hover();
+  await page.mouse.down();
+  await page.mouse.move(8, 8);
+  await page.mouse.up();
+  assert.ok(await dialog.evaluate(node => !node.inert));
+  await dismiss(backdrop);
+  await page.locator(settings).click();
+  await page.getByLabel("导入主题 ZIP").setInputFiles("public/themes/pixel.zip");
+  await page.getByText("应用主题", { exact: true }).click();
+  const frame = page.frameLocator("iframe.themeFrame");
+  for (const close of [backdrop, () => page.getByLabel("关闭", { exact: true }).click(), () => page.keyboard.press("Escape")]) {
+    await frame.locator(settings).click();
+    await dismiss(close);
+  }
+  await frame.locator('[data-action="login"]').click();
+  await dismiss(() => page.getByRole("button", { name: "取消", exact: true }).click());
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await frame.locator(settings).click();
+  assert.equal(await dialog.evaluate(node => node.getAnimations().length), 0);
+  await backdrop();
+  await dialog.waitFor({ state: "detached" });
 });

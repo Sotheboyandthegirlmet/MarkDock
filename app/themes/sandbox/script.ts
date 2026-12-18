@@ -1,8 +1,10 @@
 import { unzipSync } from "fflate";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { requireValid } from "../assets.ts";
-import { scriptBytes, validSource } from "./protocol.ts";
+import { scriptBytes, validPermissions, validSource } from "./protocol.ts";
 
-export function readScript(meta: { apiVersion: number; script?: unknown }, file?: Uint8Array) {
+export function readScript(meta: { apiVersion: number; script?: unknown }, file: Uint8Array | undefined, bytes: Uint8Array) {
   if (meta.apiVersion !== 3) {
     requireValid(!file, "theme.js 需要 apiVersion 3");
     return;
@@ -12,13 +14,15 @@ export function readScript(meta: { apiVersion: number; script?: unknown }, file?
   requireValid(script && typeof script === "object" && "entry" in script && script.entry === "theme.js" &&
     Object.keys(script).every((key) => key === "entry" || key === "permissions"),
     "请在 script.entry 声明唯一入口 theme.js");
-  requireValid(!("permissions" in script) || (Array.isArray(script.permissions) && !script.permissions.length),
-    "当前版本不支持申请脚本权限");
+  const permissions = "permissions" in script ? script.permissions : [];
+  requireValid(validPermissions(permissions), "脚本权限未知或重复");
   requireValid(file, "缺少 theme.js");
   requireValid(file.length <= scriptBytes, "theme.js 不能超过 64 KiB");
   const source = new TextDecoder("utf-8", { fatal: true }).decode(file);
   requireValid(validSource(source), "theme.js 包含无效字符");
-  return source;
+  // The cache checksum is not an identity. Hash the original ZIP even on HTTP LAN origins.
+  const storageId = permissions.includes("storage") ? bytesToHex(sha256(bytes)) : undefined;
+  return { script: source, permissions, storageId };
 }
 
 // Re-read only the manifest and entry. The compiled cache is never a script authority.
@@ -35,5 +39,5 @@ export function restoreScript(bytes: Uint8Array) {
   });
   const meta = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(files["theme.json"]));
   requireValid(meta?.apiVersion === 3, "脚本版本不匹配");
-  return readScript(meta, files["theme.js"]);
+  return readScript(meta, files["theme.js"], bytes);
 }

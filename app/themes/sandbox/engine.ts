@@ -1,47 +1,75 @@
 import variant from "@jitl/quickjs-singlefile-browser-release-sync";
-import { newQuickJSWASMModuleFromVariant, Scope, type QuickJSWASMModule } from "quickjs-emscripten-core";
-import { executionMs, logLength, maxLogs, type Result } from "./protocol.ts";
+import { newQuickJSWASMModuleFromVariant, Scope, type QuickJSHandle, type QuickJSWASMModule } from "quickjs-emscripten-core";
+import { eventMs, executionMs, isReply, storageBytes, type Result, type Run, type ThemeEvent } from "./protocol.ts";
+import { sdk } from "./sdk.ts";
 
 export function loadEngine() {
   return newQuickJSWASMModuleFromVariant(variant);
 }
 
-export function evaluate(engine: QuickJSWASMModule, source: string): Result {
-  const deadline = performance.now() + executionMs;
+// A Worker owns one context for the lifetime of the preview/applied theme.
+// Handles for a single call are always released before accepting another event.
+export function createSession(engine: QuickJSWASMModule, run: Run) {
+  const lifetime = new Scope();
+  let deadline = performance.now() + executionMs;
   const expired = () => performance.now() >= deadline;
-  const logs: string[] = [];
-  let ok = false;
-  try {
-    ok = Scope.withScope((scope) => {
-      const runtime = scope.manage(engine.newRuntime({
-        memoryLimitBytes: 16 * 1024 * 1024,
-        maxStackSizeBytes: 256 * 1024,
-        interruptHandler: expired,
-      }));
-      const vm = scope.manage(runtime.newContext());
-      // No module loader, browser globals or host data. Never dump arbitrary guest objects.
-      const output = scope.manage(vm.newObject());
-      const log = scope.manage(vm.newFunction("log", (line) => {
-        if (logs.length >= maxLogs || !line || vm.typeof(line) !== "string") return;
-        const length = vm.getProp(line, "length").consume((value) => vm.getNumber(value));
-        if (length <= logLength) logs.push(vm.getString(line));
-      }));
-      vm.setProp(output, "log", log);
-      vm.setProp(vm.global, "console", output);
+  const runtime = lifetime.manage(engine.newRuntime({
+    memoryLimitBytes: 16 * 1024 * 1024,
+    maxStackSizeBytes: 256 * 1024,
+    interruptHandler: expired,
+  }));
+  const vm = lifetime.manage(runtime.newContext());
+  let dispatch: QuickJSHandle;
+  let flush: QuickJSHandle;
+  const dispose = () => lifetime.dispose();
 
-      const result = scope.manage(vm.evalCode(source, "theme.js", { type: "global" }));
-      if (result.error || expired()) return false;
-      // Bound microtasks too, including chains that continually enqueue new jobs.
-      const jobs = scope.manage(runtime.executePendingJobs(1024));
-      if (jobs.error || runtime.hasPendingJob() || expired()) return false;
-      const state = vm.getPromiseState(result.value);
-      if (state.type === "rejected") state.error.dispose();
-      if (state.type === "fulfilled" && !state.notAPromise) state.value.dispose();
-      return state.type === "fulfilled";
-    });
-  } catch {
-    // A WASM trap or failed cleanup is fatal for this worker.
+  function execute(event?: ThemeEvent): Result {
+    if (event) deadline = performance.now() + eventMs;
+    try {
+      return Scope.withScope((scope): Result => {
+        let remaining = 1024;
+        function settle(value: QuickJSHandle) {
+          if (runtime.hasPendingJob()) {
+            if (!remaining) throw new Error();
+            const jobs = scope.manage(runtime.executePendingJobs(remaining));
+            if (jobs.error || runtime.hasPendingJob()) throw new Error();
+            remaining -= jobs.value;
+          }
+          const state = vm.getPromiseState(value);
+          if (state.type === "rejected") state.error.dispose();
+          if (state.type === "fulfilled" && !state.notAPromise) state.value.dispose();
+          if (state.type !== "fulfilled" || expired()) throw new Error();
+        }
+        function call(fn: QuickJSHandle, arg?: object) {
+          const args = arg ? [scope.manage(vm.newString(JSON.stringify(arg)))] : [];
+          const result = scope.manage(vm.callFunction(fn, vm.undefined, args));
+          if (result.error) throw new Error();
+          return result.value;
+        }
+        if (!event) {
+          const factory = scope.manage(vm.evalCode(sdk, "markdock.js", { type: "global" }));
+          if (factory.error) throw new Error();
+          const api = call(factory.value, run.config);
+          dispatch = lifetime.manage(vm.getProp(api, "dispatch"));
+          flush = lifetime.manage(vm.getProp(api, "flush"));
+          const result = scope.manage(vm.evalCode(run.source, "theme.js", { type: "global" }));
+          if (result.error) throw new Error();
+          settle(result.value);
+        }
+        settle(call(dispatch, event ?? { name: "ready" }));
+
+        // Never dump arbitrary guest objects or transfer unbounded strings to the Worker.
+        const packet = call(flush);
+        if (vm.typeof(packet) !== "string" || runtime.hasPendingJob()) throw new Error();
+        const length = vm.getProp(packet, "length").consume((value) => vm.getNumber(value));
+        if (length > 3 * storageBytes) throw new Error();
+        const data: unknown = JSON.parse(vm.getString(packet));
+        if (!isReply(data, run.config.permissions) || data.type !== "complete" || expired()) throw new Error();
+        return data;
+      });
+    } catch {
+      return { type: "failed", reason: expired() ? "timeout" : "script" };
+    }
   }
-  if (expired()) return { type: "failed", reason: "timeout" };
-  return ok ? { type: "complete", logs } : { type: "failed", reason: "script" };
+  return { execute, dispose };
 }
