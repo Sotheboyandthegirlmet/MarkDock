@@ -10,7 +10,7 @@ import { createThemeClock, mountDynamicTheme } from "./dynamic";
 import { finishThemeStartup } from "./startup";
 import { SortArea, SortableCard } from "../SortList";
 import { actionProps, commandIcon, dockCommands, type Actions } from "../Dock";
-import type { MenuItem } from "../ContextMenu";
+import { contextMenuProps, type MenuItem } from "../ContextMenu";
 import { componentStyles } from "./componentStyles";
 import { assetType } from "./assets";
 import type { NativeProps } from "./markup";
@@ -251,7 +251,7 @@ export default function ThemePage(props: Props) {
           );
         case "ls-category":
           return c && group ? (
-            <div key={i} onContextMenu={(e) => menu(e, c)}>
+            <div key={i} {...contextMenuProps((e) => menu(e, c))}>
               <button className={className} aria-expanded={!group.hidden} onClick={() => props.toggle(c)}>
                 {el.textContent ? render(el, scope) : c.name}
               </button>
@@ -283,7 +283,7 @@ export default function ThemePage(props: Props) {
                 {content}
               </SortableCard>
             ) : (
-              <article key={item.id} onContextMenu={show}>
+              <article key={item.id} {...contextMenuProps(show)}>
                 {content}
               </article>
             );
@@ -347,7 +347,7 @@ export default function ThemePage(props: Props) {
             style={{ "--accent": props.accent, ...props.variables } as React.CSSProperties}
             data-admin={theme.apiVersion === 2 ? admin : undefined}
             data-preview={theme.apiVersion === 2 ? props.preview : undefined}
-            onContextMenu={(e) => menu(e)}
+            {...contextMenuProps((e) => menu(e))}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
                 e.preventDefault();

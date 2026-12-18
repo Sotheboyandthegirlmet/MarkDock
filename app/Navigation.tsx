@@ -42,7 +42,7 @@ import {
 import { access, maxLogoSize, symbols, type Board, type Bookmark, type Category, type Site } from "./model";
 import { activeIconWatches, maxIconPolls, mergeIcons, watchSavedIcon, type IconWatch } from "./iconWatch";
 import Dock from "./Dock";
-import { ContextMenu, type Menu, type MenuItem } from "./ContextMenu";
+import { ContextMenu, contextMenuProps, type Menu, type MenuItem } from "./ContextMenu";
 import type { RenderComponent } from "./themes/ThemePage";
 import ThemePage from "./themes/ThemePage";
 import { resolveTokens } from "./themes/tokens";
@@ -298,9 +298,12 @@ export default function Navigation({ initial }: { initial: Board }) {
     if (pending) return;
     const trigger = e.currentTarget as HTMLElement;
     const r = trigger.getBoundingClientRect();
-    const pointer = e.type === "contextmenu" && (e.clientX || e.clientY);
+    const pointer = e.type === "pointerdown" || (e.type === "contextmenu" && (e.clientX || e.clientY));
+    const anchor = trigger.matches("button") ? trigger : (trigger.querySelector<HTMLElement>("button,a") ?? trigger);
+    // A secondary press can be followed by contextmenu for the same target.
+    if (e.type === "contextmenu" && menu?.trigger === anchor && menu.x === e.clientX && menu.y === e.clientY) return;
     setMenu({
-      trigger: trigger.matches("button") ? trigger : (trigger.querySelector("button,a") ?? trigger),
+      trigger: anchor,
       x: pointer ? e.clientX : r.left,
       y: pointer ? e.clientY : r.bottom + 4,
       ...options,
@@ -775,7 +778,11 @@ export default function Navigation({ initial }: { initial: Board }) {
                 {nav("starred", "星标书签", bookmarks.filter((b) => b.starred).length, <Star size={17} />)}
                 <div className="sectionLabel">分类目录</div>
                 {categories.map((c) => (
-                  <div className="categoryNav" key={c.id} onContextMenu={(e) => showMenu(e, { cat: c })}>
+                  <div
+                    className="categoryNav"
+                    key={c.id}
+                    {...contextMenuProps((e) => showMenu(e, { cat: c }))}
+                  >
                     {nav(
                       c.id,
                       c.name,
@@ -797,7 +804,7 @@ export default function Navigation({ initial }: { initial: Board }) {
               </svg>
             </aside>
           )}
-          <main onContextMenu={(e) => showMenu(e)}>
+          <main {...contextMenuProps((e) => showMenu(e))}>
             <div className="content">
               <div className="heading">
                 {prefs.classic ? (
@@ -885,7 +892,7 @@ export default function Navigation({ initial }: { initial: Board }) {
                           {content}
                         </SortableCard>
                       ) : (
-                        <article key={b.id} onContextMenu={menuForBook}>
+                        <article key={b.id} {...contextMenuProps(menuForBook)}>
                           {content}
                         </article>
                       );
@@ -900,7 +907,7 @@ export default function Navigation({ initial }: { initial: Board }) {
                 );
                 return (
                   <section key={c.id} id={"group-" + c.id} className={isPinned ? "pinned" : ""}>
-                    <div className="group" onContextMenu={(e) => showMenu(e, { cat: c })}>
+                    <div className="group" {...contextMenuProps((e) => showMenu(e, { cat: c }))}>
                       <button className="groupTitle" aria-expanded={!hidden} onClick={() => toggle(c)}>
                         {isPinned ? (
                           <span className="symbol">
