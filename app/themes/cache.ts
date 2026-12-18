@@ -129,9 +129,14 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
     bytes = entry.bytes;
     try {
       if (entry.compiler === compiler && entry.checksum === outputChecksum(entry.compiled)) {
-        return { theme: restoreTheme(entry.compiled), key, bytes, cached: true };
+        const script = entry.compiled.apiVersion === 3
+          ? (await import("./sandbox/script.ts")).restoreScript(bytes)
+          : undefined;
+        signal?.throwIfAborted();
+        return { theme: restoreTheme(entry.compiled, script), key, bytes, cached: true };
       }
     } catch {
+      signal?.throwIfAborted();
       // Invalid cached output can be rebuilt from the original ZIP below.
     }
   }

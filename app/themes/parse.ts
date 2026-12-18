@@ -1,6 +1,7 @@
 import { unzipSync } from "fflate";
 import { compile } from "tailwindcss";
-import { componentNames, componentPath, parseTemplate, type CompiledTheme } from "./template.ts";
+import { componentNames, componentPath, isThemeVersion, parseTemplate, type CompiledTheme } from "./template.ts";
+import { readScript } from "./sandbox/script.ts";
 import { assetPath, assetType, maxMedia, maxPackage, maxZip, requireValid, type Assets } from "./assets.ts";
 import { svgImage } from "./svg.ts";
 import { parseTokens } from "./tokens.ts";
@@ -36,7 +37,7 @@ export function unpack(bytes: Uint8Array) {
       }
       if (["assets/", "components/", "dialogs/", "states/"].includes(name)) return false;
       requireValid(
-        mime || /^(theme\.json|index\.html|style\.css|preview\.webp)$/.test(name) ||
+        mime || /^(theme\.json|theme\.js|index\.html|style\.css|preview\.webp)$/.test(name) ||
           componentNames.some((key) => name === componentPath(key)) ||
           layoutNames.some((key) => name === layoutPath(key)),
         "不支持的文件：" + name.slice(0, 80),
@@ -53,16 +54,17 @@ export function unpack(bytes: Uint8Array) {
   }
   const meta = JSON.parse(read("theme.json"));
   requireValid(
-    (meta?.apiVersion === 1 || meta?.apiVersion === 2) &&
+    isThemeVersion(meta?.apiVersion) &&
       typeof meta.name === "string" && meta.name.trim() && meta.name.length <= 40,
     "请检查主题名和 apiVersion",
   );
+  const script = readScript(meta, files["theme.js"]);
   const sources: CompiledTheme["sources"] = {};
   const assets: Assets = {};
   for (const [name, file] of Object.entries(files)) {
     const mime = assetType(name);
     if (!mime) continue;
-    requireValid(meta.apiVersion === 2 || /\.(png|webp|jpg|woff2)$/.test(name), "新增资源格式需要 apiVersion 2");
+    requireValid(meta.apiVersion >= 2 || /\.(png|webp|jpg|woff2)$/.test(name), "新增资源格式需要 apiVersion 2");
     if (mime === "image/svg+xml") {
       try {
         files[name] = svgImage(read(name));
@@ -76,13 +78,13 @@ export function unpack(bytes: Uint8Array) {
   for (const key of componentNames) {
     const file = componentPath(key);
     if (!files[file]) continue;
-    requireValid(meta.apiVersion === 2, "组件模板需要 apiVersion 2");
+    requireValid(meta.apiVersion >= 2, "组件模板需要 apiVersion 2");
     sources[key] = read(file);
   }
   for (const name of layoutNames) {
     const file = layoutPath(name);
     if (!files[file]) continue;
-    requireValid(meta.apiVersion === 2, "系统布局需要 apiVersion 2");
+    requireValid(meta.apiVersion >= 2, "系统布局需要 apiVersion 2");
     sources[file] = read(file);
   }
   const css = read("style.css");
@@ -105,18 +107,19 @@ export function unpack(bytes: Uint8Array) {
   requireValid(!css.includes("\0") && !/url\s*\(/i.test(checked), "请检查 CSS 资源路径");
   // Only literal, already resolved local URL candidates. No string or var() sources.
   const sets = checked.replace(/image-set\(\s*\0\s+[\d.]+x(?:\s*,\s*\0\s+[\d.]+x)*\s*\)/gi, "");
-  requireValid(!/image-set\s*\(/i.test(meta.apiVersion === 2 ? sets : checked), "image-set 仅支持本地 url() 和倍率");
+  requireValid(!/image-set\s*\(/i.test(meta.apiVersion >= 2 ? sets : checked), "image-set 仅支持本地 url() 和倍率");
   let index = 0;
   const style = checked.replace(/\0/g, () => urls[index++]);
   const color = meta.startup?.background;
   const background = typeof color === "string" && startupColor.test(color) ? color : undefined;
   const startup = parseStartup(meta.startup, meta.apiVersion, assets);
   return {
-    apiVersion: meta.apiVersion as 1 | 2,
+    apiVersion: meta.apiVersion as CompiledTheme["apiVersion"],
+    script,
     name: meta.name as string,
     pixelChrome: meta.apiVersion === 1 && meta.chrome === "pixel",
     tokens: parseTokens(meta.tokens, meta.apiVersion),
-    system: meta.apiVersion === 2 ? meta.system : undefined,
+    system: meta.apiVersion >= 2 ? meta.system : undefined,
     systemCSS: compileSystem(meta.system, meta.apiVersion, assets),
     background,
     startup,

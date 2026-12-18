@@ -210,11 +210,39 @@ test("v2 支持导航类名、搜索、明暗切换和新建菜单，拒绝重�
   const theme = await parseTheme(template(html.replace("<ls-dock>", '<ls-dock class="tools gap-4">') + actions.join("")));
   assert.equal(theme.dockClass, "tools gap-4");
   await assert.rejects(parseTheme(template(html + "<ls-dock></ls-dock>")), /只允许一个/);
-  for (const apiVersion of [0, 3, "2", null]) {
+  for (const apiVersion of [0, 4, "2", "3", null]) {
     const meta = strToU8(JSON.stringify({ name: "测试", apiVersion }));
     await assert.rejects(parseTheme(pack({ "theme.json": meta })), /apiVersion/);
   }
 });
+test("v3 继承 v2 模板能力，脚本只能由清单显式声明，禁止内联执行和其他入口", async () => {
+  const meta = JSON.parse(new TextDecoder().decode(files["theme.json"]));
+  const entry = { entry: "theme.js", permissions: [] };
+  const manifest = (script, apiVersion = 3) => strToU8(JSON.stringify({ ...meta, apiVersion, script }));
+  const v3 = (changes = {}) => zipSync({ ...files, "theme.json": manifest(entry), "theme.js": strToU8("throw 1"), ...changes });
+  const theme = await parseTheme(v3());
+  assert.equal(theme.apiVersion, 3);
+  assert.equal(theme.script, "throw 1");
+  assert.ok(theme.layouts.preview && theme.components.dock && theme.tokens && theme.startup);
+  assert.match(theme.systemCSS, /@font-face/);
+  assert.equal(unpack(pack({ "theme.json": manifest(undefined) })).script, undefined);
+  for (const apiVersion of [1, 2]) {
+    assert.throws(() => unpack(v3({ "theme.json": manifest(entry, apiVersion) })), /apiVersion 3/);
+  }
+  for (const script of [undefined, null, "theme.js", { entry: "./theme.js" }, { ...entry, permissions: ["storage"] },
+    { entry: "https://example.org/theme.js" }, { ...entry, extra: true }]) {
+    assert.throws(() => unpack(v3({ "theme.json": manifest(script) })), /入口|权限/);
+  }
+  assert.throws(() => unpack(pack({ "theme.json": manifest(entry) })), /缺少 theme.js/);
+  for (const invalid of [new Uint8Array([255]), strToU8("\0"), strToU8("字".repeat(22000))]) {
+    assert.throws(() => unpack(v3({ "theme.js": invalid })));
+  }
+  assert.throws(() => unpack(v3({ "scripts/other.js": strToU8("42") })), /不支持的文件/);
+  for (const tag of ["<script>42</script>", '<div onclick="x"></div>']) {
+    await assert.rejects(parseTheme(v3({ "index.html": strToU8(html + tag) })), /不支持/);
+  }
+});
+
 test("拒绝脚本、事件、任意链接、未知动作和越界文件", async () => {
   for (const part of [
     "<script></script>",

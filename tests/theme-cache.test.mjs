@@ -102,6 +102,27 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
   await assert.rejects(loadTheme(key), /重新导入/);
 });
 
+test("v3 脚本只取自原 ZIP，编译缓存不能添加或替换脚本", async () => {
+  const files = unzipSync(zip);
+  const source = 'console.log("original")';
+  files["theme.json"] = strToU8(JSON.stringify({ name: "缓存", apiVersion: 3, script: { entry: "theme.js" } }));
+  files["theme.js"] = strToU8(source);
+  const result = await loadTheme(new File([zipSync(files)], "v3.zip"));
+  const key = await savePackage(result);
+  await editEntry(key, (entry) => {
+    assert.equal(entry.compiled.script, undefined);
+    entry.compiled.script = "throw 1";
+  });
+  const warm = await loadTheme(key);
+  assert.equal(warm.cached, true);
+  assert.equal(warm.theme.script, source);
+  assert.equal(restoreTheme({ ...warm.theme, script: "throw 1" }).script, undefined);
+  assert.throws(() => restoreTheme({ ...warm.theme, apiVersion: 4 }), /apiVersion/);
+  const legacy = await savePackage(await loadTheme(file));
+  await editEntry(legacy, (entry) => { entry.compiled.script = "throw 1"; });
+  assert.equal((await loadTheme(legacy)).theme.script, undefined);
+});
+
 test("缓存恢复时重新绑定图片和媒体，损坏的媒体从 ZIP 重建", async () => {
   const files = unzipSync(zip);
   const video = "assets/sky.mp4";

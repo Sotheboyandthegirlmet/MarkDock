@@ -127,7 +127,7 @@ function ThemeMedia({ tag, assets, attributes, className, children }: {
 
 export default function ThemePage(props: Props) {
   const { theme, groups, menu, admin, query } = props;
-  const defaults = theme.apiVersion === 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
+  const defaults = theme.apiVersion >= 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
   const [body, setBody] = useState<HTMLElement | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const clock = useMemo(createThemeClock, [theme]);
@@ -183,7 +183,7 @@ export default function ThemePage(props: Props) {
     const component = query ? "states/no-results" : favorite ? "states/no-starred" : "states/empty";
     const template = theme.components[component] ?? theme.components["states/empty"];
     if (template) return render(template);
-    const message = query ? "没有找到相关书签" : favorite && theme.apiVersion === 2 ? "暂无星标书签" : "暂无书签";
+    const message = query ? "没有找到相关书签" : favorite && theme.apiVersion >= 2 ? "暂无星标书签" : "暂无书签";
     if (theme.apiVersion === 1) return <p className="ls-empty">{message}</p>;
     return <div className="ls-empty">{message}
       {!query && actions.filter === "all" &&
@@ -336,13 +336,13 @@ export default function ThemePage(props: Props) {
           return (
             <button
               key={i}
-              className={theme.apiVersion === 2 ? ("ls-action " + className).trim() : className}
-              aria-label={theme.apiVersion === 2 && !el.textContent?.trim() ? commands[name as keyof typeof commands].label : undefined}
+              className={theme.apiVersion >= 2 ? ("ls-action " + className).trim() : className}
+              aria-label={theme.apiVersion >= 2 && !el.textContent?.trim() ? commands[name as keyof typeof commands].label : undefined}
               {...actionProps(props.actions, name)}
             >
-              {theme.apiVersion === 2 && el.hasChildNodes()
+              {theme.apiVersion >= 2 && el.hasChildNodes()
                 ? render(el, { ...scope, data: { action: name as keyof typeof commands } })
-                : theme.apiVersion === 2 ? commands[name as keyof typeof commands].label : el.textContent || name}
+                : theme.apiVersion >= 2 ? commands[name as keyof typeof commands].label : el.textContent || name}
             </button>
           );
         }
@@ -423,7 +423,7 @@ export default function ThemePage(props: Props) {
           ) : null;
         case "ls-bookmark": {
           if (!group || !c || group.hidden) return null;
-          if (!group.items.length && theme.apiVersion === 2) {
+          if (!group.items.length && theme.apiVersion >= 2) {
             const emptyGroup = theme.components["states/empty-group"];
             return <Fragment key={i}>{emptyGroup ? render(emptyGroup, scope) :
               <button className="ls-empty-action" onClick={() => props.command("add-bookmark", c)?.run()}>添加书签</button>}
@@ -527,8 +527,8 @@ export default function ThemePage(props: Props) {
             aria-busy={pending}
             data-tokens={props.variables ? "true" : undefined}
             style={{ "--accent": props.accent, ...props.variables } as React.CSSProperties}
-            data-admin={theme.apiVersion === 2 ? admin : undefined}
-            data-preview={theme.apiVersion === 2 ? props.preview : undefined}
+            data-admin={theme.apiVersion >= 2 ? admin : undefined}
+            data-preview={theme.apiVersion >= 2 ? props.preview : undefined}
             {...contextMenuProps((e) => menu(e))}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {

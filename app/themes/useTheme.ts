@@ -3,6 +3,39 @@ import { useEffect, useState } from "react";
 import { discardPackage, loadTheme, pixelURL, savePackage, type LoadedTheme } from "./cache";
 import { activeKey, backgroundKey, finishThemeStartup, saveStartup, startupKey, startupTimeout, storageKey } from "./startup";
 import { maxZip } from "./assets";
+import { runScript } from "./sandbox/runtime";
+
+const scriptErrors = {
+  unavailable: "浏览器无法启动主题沙盒",
+  timeout: "主题脚本运行超时",
+  script: "主题脚本异常或超出资源限制",
+};
+
+function useThemeScript(theme: LoadedTheme["theme"] | null) {
+  const [issue, setIssue] = useState("");
+  const [warning, setWarning] = useState("");
+  useEffect(() => {
+    setIssue("");
+    setWarning("");
+    if (theme?.apiVersion !== 3 || !theme.script) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const stop = runScript(theme.script, (result) => {
+      if (result.type === "complete") {
+        for (const line of result.logs) console.info("[MarkDock theme.js]", line);
+        return;
+      }
+      const message = scriptErrors[result.reason] + "，已保留静态主题";
+      setIssue(message);
+      setWarning(message);
+      timer = setTimeout(() => setWarning(""), 5000);
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [theme]);
+  return { issue, warning };
+}
 
 function resetSelection() {
   localStorage.removeItem(activeKey);
@@ -68,6 +101,8 @@ export function useTheme() {
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
+  const theme = preview?.theme ?? active?.theme ?? null;
+  const script = useThemeScript(theme);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -169,7 +204,7 @@ export function useTheme() {
     setPreview(null);
   }
   return {
-    theme: preview?.theme ?? active?.theme ?? null,
+    theme,
     startupKey: preview ? undefined : active?.key,
     preview: !!preview,
     inspect,
@@ -179,7 +214,8 @@ export function useTheme() {
       setIssue("");
     },
     busy,
-    issue,
+    issue: issue || script.issue,
+    scriptWarning: preview ? "" : script.warning,
     saved,
     pixel: pixelURL,
   };

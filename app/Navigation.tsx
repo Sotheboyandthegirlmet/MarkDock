@@ -540,7 +540,7 @@ export default function Navigation({ initial }: { initial: Board }) {
     manage(categories.length ? { type: "bookmark", cat: category } : { type: "category" });
   const editing = (type === "category" && cat) || (type === "bookmark" && book);
   const deleting = type === "deleteBookmark" || type === "deleteCategory";
-  const inFrame = theme?.apiVersion === 2;
+  const inFrame = !!theme && theme.apiVersion >= 2;
   const layout = type ? theme?.layouts[type] : undefined;
   const header = type && (
     <div className="dialogTitle">
@@ -903,9 +903,9 @@ export default function Navigation({ initial }: { initial: Board }) {
               <Settings2 size={18} />
             </button>
           ) : null}
-          {!modal && error && (
+          {!modal && (error || themes.scriptWarning) && (
             <div className="toast" role="alert">
-              {arrange(theme.layouts.error, { message: <span>{error}</span> })}
+              {arrange(theme.layouts.error, { message: <span>{error || themes.scriptWarning}</span> })}
             </div>
           )}
         </>

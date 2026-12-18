@@ -41,10 +41,15 @@ export function componentPath(name: ComponentName) {
 }
 type Sources = Record<string, string>;
 
+export type ThemeVersion = 1 | 2 | 3;
+export function isThemeVersion(value: unknown): value is ThemeVersion {
+  return value === 1 || value === 2 || value === 3;
+}
+
 export type CompiledTheme = {
   sources: Sources;
   assets: Assets;
-  apiVersion: 1 | 2;
+  apiVersion: ThemeVersion;
   name: string;
   pixelChrome: boolean;
   background?: string;
@@ -56,7 +61,7 @@ export type CompiledTheme = {
 };
 
 type Context = {
-  apiVersion: 1 | 2;
+  apiVersion: ThemeVersion;
   classes: Set<string>;
   ids: Set<string>;
   assets: Assets;
@@ -75,8 +80,8 @@ function fragment(html: string, context: Context, component?: ComponentName) {
     const tag = el.localName;
     if (component === "category" || component === "bookmark" || component === "states/empty-group")
       requireValid(!el.hasAttribute("id") && !["audio", "video"].includes(tag), "循环模板不允许 id 或播放器");
-    const allowed = component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion === 2 && pageSlots.has(tag));
-    if (context.apiVersion === 2 && !allowed) {
+    const allowed = component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion >= 2 && pageSlots.has(tag));
+    if (context.apiVersion >= 2 && !allowed) {
       context.props.set(el, nativeProps(el, tags.has(tag), context.assets, context.ids));
     } else {
       requireValid((tags.has(tag) || allowed) && !el.closest("svg"), "不支持的标签：" + tag);
@@ -186,14 +191,15 @@ function hasSettings(root: DocumentFragment) {
   return Array.from(root.querySelectorAll('ls-action[name="settings"]')).some((el) => !el.closest("ls-if"));
 }
 
-export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources = {}, assets: Assets = {}) {
+export function parseTemplate(html: string, apiVersion: ThemeVersion, sources: Sources = {}, assets: Assets = {}) {
+  requireValid(isThemeVersion(apiVersion), "不支持的 apiVersion");
   const classes = new Set<string>();
   const context: Context = { apiVersion, classes, assets, ids: new Set(), props: new Map() };
   const root = fragment(html, context);
   for (const el of root.querySelectorAll("*")) {
     const tag = el.localName;
     const key = el.getAttribute("name") || "";
-    if (apiVersion === 2) {
+    if (apiVersion >= 2) {
       validateControl(el);
       if (tag === "ls-categories") {
         requireValid(!el.parentElement?.closest("ls-categories,ls-groups,ls-action") &&
@@ -208,11 +214,11 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
     }
     if (tag === "ls-action")
       requireValid(
-        (actions.has(key) || (apiVersion === 2 && extraActions.has(key))) && !el.closest("ls-bookmark,ls-groups"),
+        (actions.has(key) || (apiVersion >= 2 && extraActions.has(key))) && !el.closest("ls-bookmark,ls-groups"),
         "未知操作或操作位置有误：" + key,
       );
     if (tag === "ls-if") {
-      const allowed = apiVersion === 2
+      const allowed = apiVersion >= 2
         ? conditions.has(key) || (key === "active" && el.closest("ls-action"))
         : ["pinned", "starred", "locked", "private", "admin"].includes(key);
       requireValid(allowed, "未知条件：" + key);
@@ -237,12 +243,12 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
   for (const [key, source] of Object.entries(sources)) {
     const layout = layoutNames.find((name) => layoutPath(name) === key);
     if (layout) {
-      requireValid(apiVersion === 2, "系统布局需要 apiVersion 2");
+      requireValid(apiVersion >= 2, "系统布局需要 apiVersion 2");
       layouts[layout] = parseLayout(layout, source);
       continue;
     }
     const name = key as ComponentName;
-    requireValid(apiVersion === 2 && componentNames.includes(name), "不支持的组件：" + key);
+    requireValid(apiVersion >= 2 && componentNames.includes(name), "不支持的组件：" + key);
     try {
       components[name] = parseComponent(name, source, context);
     } catch (error) {
@@ -258,12 +264,13 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
   return { root, components, layouts, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props };
 }
 
-export function restoreTheme(compiled: CompiledTheme) {
+export function restoreTheme(compiled: CompiledTheme, script?: string) {
   const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
   const tokens = parseTokens(compiled.tokens, compiled.apiVersion);
   const systemCSS = compileSystem(compiled.system, compiled.apiVersion, compiled.assets);
   const startup = parseStartup(compiled.startup, compiled.apiVersion, compiled.assets);
-  return { ...compiled, startup, tokens, systemCSS, ...template };
+  // Never accept executable code from the compiled output cache.
+  return { ...compiled, script: compiled.apiVersion === 3 ? script : undefined, startup, tokens, systemCSS, ...template };
 }
 
 export type Theme = ReturnType<typeof restoreTheme>;

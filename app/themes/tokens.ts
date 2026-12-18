@@ -1,4 +1,5 @@
 import { requireValid } from "./assets.ts";
+import type { ThemeVersion } from "./template.ts";
 
 const shadows = {
   none: "none",
@@ -41,8 +42,8 @@ function readPalette(value: unknown, path: string): Palette {
   return result;
 }
 
-export function parseTokens(value: unknown, apiVersion: 1 | 2): ThemeTokens | undefined {
-  if (apiVersion !== 2 || value === undefined) return;
+export function parseTokens(value: unknown, apiVersion: ThemeVersion): ThemeTokens | undefined {
+  if (apiVersion < 2 || value === undefined) return;
   const base = readPalette(value, "tokens");
   const dark = (value as ThemeTokens).dark;
   if (dark !== undefined) return { ...base, dark: readPalette(dark, "tokens.dark") };

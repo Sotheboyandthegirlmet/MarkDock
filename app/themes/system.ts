@@ -1,5 +1,6 @@
 import { assetType, maxZip, requireValid, type Assets } from "./assets.ts";
 import { ink } from "./tokens.ts";
+import type { ThemeVersion } from "./template.ts";
 
 // ZIPs supply neither selectors nor CSS source to the host. Keep this map independent
 // of the iframe API and regenerate every declaration on cache hits too.
@@ -77,8 +78,8 @@ function keyframes(frames: unknown[], field: string) {
   }).join("");
 }
 
-export function compileSystem(system: unknown, version: 1 | 2, assets: Assets) {
-  if (version !== 2 || system === undefined) return "";
+export function compileSystem(system: unknown, version: ThemeVersion, assets: Assets) {
+  if (version < 2 || system === undefined) return "";
   record(system, "system");
   const resources = new Map<string, string>();
   let definitions = "";

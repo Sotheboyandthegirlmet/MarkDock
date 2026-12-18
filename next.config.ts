@@ -6,6 +6,8 @@ const themeCSS = readFileSync(require.resolve("tailwindcss/theme.css"), "utf8");
 // Rebuild cached output only when the compiler, template rules or bundled theme change.
 const compiler = createHash("sha256")
   .update(readFileSync("app/themes/parse.ts"))
+  .update(readFileSync("app/themes/sandbox/script.ts"))
+  .update(readFileSync("app/themes/sandbox/protocol.ts"))
   .update(readFileSync("app/themes/template.ts"))
   .update(readFileSync("app/themes/layouts.ts"))
   .update(readFileSync("app/themes/tokens.ts"))
