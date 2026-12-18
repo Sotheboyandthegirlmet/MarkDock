@@ -217,6 +217,15 @@ test("v2 内联与文件 SVG 共用静态图形规则，CSS 支持包内 image-s
   }
 });
 
+test("主题页行内布局、文字和动效参数只接受简单值", async () => {
+  const theme = await parseTheme(template(html + '<div id="badge" style="grid-column:span 2;font-weight:700;animation-delay:150ms"></div>'));
+  assert.deepEqual(theme.props.get(theme.root.querySelector("#badge")).style, {
+    gridColumn: "span 2", fontWeight: "700", animationDelay: "150ms",
+  });
+  for (const style of ["background:url(https://example.org)", "margin:var(--x)", "padding:1px/*test*/", "position:fixed"])
+    await assert.rejects(parseTheme(template(html + '<div style="' + style + '"></div>')), /行内样式/);
+});
+
 test("v2 视频、封面和手动音频按类型解析，音视频预算独立", async () => {
   const media = { "assets/loop.webm": new Uint8Array(maxZip + 1024), "assets/music.mp3": strToU8("music") };
   const source = '<video src="assets/loop.webm" poster="assets/pack.png" autoplay muted loop></video><audio src="assets/music.mp3" controls></audio>';

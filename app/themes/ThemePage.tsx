@@ -325,7 +325,7 @@ export default function ThemePage(props: Props) {
   }
 
   // Only this constant shell enters srcDoc. Theme nodes and CSS are mounted as DOM and text.
-  const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/; font-src data:; media-src blob:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
+  const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/; font-src data:; media-src blob:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
   return (
     <>
       <iframe

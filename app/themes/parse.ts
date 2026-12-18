@@ -4,6 +4,7 @@ import { componentNames, parseTemplate, type CompiledTheme } from "./template.ts
 import { assetPath, assetType, maxMedia, maxPackage, maxZip, requireValid, type Assets } from "./assets.ts";
 import { svgImage } from "./svg.ts";
 import { parseTokens } from "./tokens.ts";
+import { compileSystem } from "./system.ts";
 export { maxZip };
 
 export function encode(bytes: Uint8Array) {
@@ -66,7 +67,7 @@ export function unpack(bytes: Uint8Array) {
         throw new Error(name + "：" + (error as Error).message);
       }
     }
-    if (mime.startsWith("image/")) assets[name] = "data:" + mime + ";base64," + encode(files[name]);
+    if (/^(image|font)\//.test(mime)) assets[name] = "data:" + mime + ";base64," + encode(files[name]);
     if (/^(audio|video)\//.test(mime)) assets[name] = file;
   }
   for (const key of componentNames) {
@@ -86,7 +87,7 @@ export function unpack(bytes: Uint8Array) {
     const name = assetPath(path);
     const mime = assetType(name);
     requireValid(mime && /^(image|font)\//.test(mime) && files[name], "仅允许引用 assets/ 内的图片和字体");
-    const data = assets[name] ?? "data:" + mime + ";base64," + encode(files[name]);
+    const data = assets[name] as string;
     expanded += data.length;
     requireValid(expanded <= 6 * maxZip, "样式中的资源引用过多");
     urls.push('url("' + data + '")');
@@ -105,6 +106,8 @@ export function unpack(bytes: Uint8Array) {
     name: meta.name as string,
     pixelChrome: meta.apiVersion === 1 && meta.chrome === "pixel",
     tokens: parseTokens(meta.tokens, meta.apiVersion),
+    system: meta.apiVersion === 2 ? meta.system : undefined,
+    systemCSS: compileSystem(meta.system, meta.apiVersion, assets),
     background,
     sources,
     assets,

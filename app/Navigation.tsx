@@ -231,8 +231,9 @@ export default function Navigation({ initial }: { initial: Board }) {
   const [collapsed, setCollapsed] = useState<number[]>([]);
   const [sidebar, setSidebar] = useState(false);
   const [prefs, setPrefs] = useState(defaults);
-  const variables = useMemo(() => resolveTokens(theme?.tokens, prefs.dark, prefs.accent),
-    [theme?.tokens, prefs.dark, prefs.accent]);
+  const system = !!theme?.systemCSS;
+  const variables = useMemo(() => resolveTokens(theme?.tokens, prefs.dark, prefs.accent, system),
+    [theme?.tokens, prefs.dark, prefs.accent, system]);
   const [modal, setModal] = useState<Modal | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -387,6 +388,22 @@ export default function Navigation({ initial }: { initial: Board }) {
     setError("");
     setVisibility(next?.book?.access ?? "public");
     setModal(next);
+  }
+  function dismiss() {
+    const node = dialog.current;
+    if (pending || !node || node.inert) return;
+    const entry = system && node.getAnimations().find((animation) =>
+      animation instanceof CSSAnimation && animation.animationName.startsWith("md-enter"));
+    if (!entry || !entry.currentTime) return open(null);
+    // Keep the native modal in the top layer until the exit finishes. Never delay
+    // submitting a form, switching panels or changing themes.
+    node.inert = true;
+    entry.reverse();
+    const finish = () => {
+      node.inert = false;
+      open(null);
+    };
+    entry.finished.then(finish, finish);
   }
   function manage(next: Modal) {
     open(admin ? next : { type: "login" });
@@ -699,8 +716,10 @@ export default function Navigation({ initial }: { initial: Board }) {
       data-dark={prefs.dark}
       data-chrome={theme?.pixelChrome ? "pixel" : undefined}
       data-tokens={variables ? "true" : undefined}
+      id={system ? "md-system" : undefined}
       style={{ "--accent": prefs.accent, ...variables } as React.CSSProperties}
     >
+      {system && <style>{theme.systemCSS}</style>}
       <title>{site.title || site.name + " · 我的书签"}</title>
       <meta name="description" content={site.description} />
       <link rel="icon" href={site.logo} />
@@ -958,13 +977,15 @@ export default function Navigation({ initial }: { initial: Board }) {
       {!inFrame && controls()}
       <dialog
         ref={dialog}
+        data-modal={type}
+        data-protected={deleting || type === "login" || type === "unlock" || type === "logout" || undefined}
         aria-labelledby="modalTitle"
         onCancel={(e) => {
           e.preventDefault();
-          if (!pending) open(null);
+          dismiss();
         }}
         onClick={(e) => {
-          if (e.target === dialog.current && !pending) open(null);
+          if (e.target === dialog.current) dismiss();
         }}
       >
         {type && (
@@ -988,7 +1009,7 @@ export default function Navigation({ initial }: { initial: Board }) {
                 type="button"
                 disabled={pending}
                 aria-label="关闭"
-                onClick={() => open(null)}
+                onClick={dismiss}
               >
                 <X size={18} />
               </button>
@@ -1273,7 +1294,7 @@ export default function Navigation({ initial }: { initial: Board }) {
                       删除
                     </button>
                   )}
-                  <button type="button" disabled={pending} onClick={() => open(null)}>
+                  <button type="button" disabled={pending} onClick={dismiss}>
                     取消
                   </button>
                   <button className={"primary" + (deleting ? " red" : "")} disabled={pending}>
