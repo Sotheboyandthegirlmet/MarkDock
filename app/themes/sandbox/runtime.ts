@@ -3,9 +3,10 @@ import {
 } from "./protocol.ts";
 
 export function runScript(source: string, config: Config, onResult: (result: Result) => void | Promise<void>,
-  images?: Record<string, string>) {
+  images?: Record<string, string>, surfaces?: OffscreenCanvas[]) {
   const run: Run = { type: "run", source, config };
   if (images) run.images = images;
+  if (surfaces?.length) run.surfaces = surfaces;
   const queue: ThemeEvent[] = [];
   let worker: Worker | undefined;
   let timer: ReturnType<typeof setTimeout>;
@@ -30,7 +31,8 @@ export function runScript(source: string, config: Config, onResult: (result: Res
     // Also terminate if WASM stops yielding to the interrupt handler.
     timer = setTimeout(() => fail("timeout"), budget + 250);
     try {
-      worker!.postMessage(message);
+      if ("type" in message && message.surfaces) worker!.postMessage(message, message.surfaces);
+      else worker!.postMessage(message);
     } catch {
       unavailable();
     }

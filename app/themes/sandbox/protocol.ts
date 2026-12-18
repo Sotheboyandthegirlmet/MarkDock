@@ -1,6 +1,6 @@
 import {
   canvasEvents, imagePath, maxCanvases, validDrawing, validSize, withinBudget,
-  type CanvasPointer, type CanvasSpec, type DrawCommand,
+  type CanvasPointer, type CanvasSize, type CanvasSpec, type DrawCommand,
 } from "./canvasProtocol.ts";
 
 export const scriptBytes = 64 * 1024;
@@ -26,12 +26,14 @@ export type Config = {
 };
 
 // Transferred only to the trusted Worker. The VM receives the serializable config alone.
-export type Run = { type: "run"; source: string; config: Config; images?: Record<string, string> };
+export type Run = {
+  type: "run"; source: string; config: Config; images?: Record<string, string>; surfaces?: OffscreenCanvas[];
+};
 export type Layer = { index: number; image: string };
 export type ThemeEvent =
   | { name: "suspend" | "resume" | "dispose" }
   | { name: "pointermove"; value: { x: number; y: number; clientX: number; clientY: number } }
-  | { name: "viewport"; value: Viewport }
+  | { name: "viewport"; value: Viewport; canvasSize?: CanvasSize }
   | { name: "time"; value: number }
   | { name: "frame"; value: number }
   | { name: "canvas"; value: CanvasPointer }
@@ -107,12 +109,25 @@ function validViewport(data: unknown) {
     [data.width, data.height, data.scrollY].every(Number.isFinite);
 }
 
+function hasValidSize(data: unknown): data is CanvasSize {
+  return record(data) && typeof data.width === "number" && typeof data.height === "number" &&
+    validSize({ width: data.width, height: data.height });
+}
+
 function validCanvases(data: unknown): data is CanvasSpec[] {
   return Array.isArray(data) && data.length <= maxCanvases &&
-    data.every(c => record(c) && only(c, ["name", "width", "height"]) && validName(c.name) &&
-      typeof c.width === "number" && typeof c.height === "number" &&
-      validSize({ name: c.name, width: c.width, height: c.height })) &&
+    data.every(c => record(c) && only(c, ["name", "width", "height", "layer", "auto"]) && validName(c.name) &&
+      (c.layer === undefined || c.layer === "background" || c.layer === "foreground") &&
+      (c.auto === undefined || (c.layer !== undefined && c.auto === true)) && hasValidSize(c)) &&
     new Set(data.map(c => c.name)).size === data.length && withinBudget(data);
+}
+
+function validSurfaces(data: unknown, specs: CanvasSpec[]) {
+  const direct = specs.filter(c => c.layer);
+  if (!direct.length) return data === undefined;
+  return typeof OffscreenCanvas !== "undefined" && Array.isArray(data) && data.length === direct.length &&
+    new Set(data).size === data.length && direct.every(({ width, height }, i) =>
+      data[i] instanceof OffscreenCanvas && data[i].width === width && data[i].height === height);
 }
 
 function validImages(data: unknown) {
@@ -125,11 +140,11 @@ function validImages(data: unknown) {
 export function isRun(data: unknown): data is Run {
   if (!record(data) || data.type !== "run" || !validSource(data.source) || !record(data.config)) return false;
   const { permissions: list, appearance, bookmarks, viewport, storage, canvases } = data.config;
-  return only(data, ["type", "source", "config", "images"]) &&
+  return only(data, ["type", "source", "config", "images", "surfaces"]) &&
     only(data.config, ["permissions", "appearance", "bookmarks", "viewport", "storage", "canvases"]) && validPermissions(list) &&
-    (list.includes("canvas") ? validCanvases(canvases) &&
+    (list.includes("canvas") ? validCanvases(canvases) && validSurfaces(data.surfaces, canvases) &&
       (data.images === undefined || validImages(data.images)) :
-      canvases === undefined && data.images === undefined) &&
+      canvases === undefined && data.images === undefined && data.surfaces === undefined) &&
     (list.includes("appearance") ? validAppearance(appearance) : appearance === undefined) &&
     (list.includes("bookmarks") ? validStats(bookmarks) : bookmarks === undefined) &&
     (list.includes("events") ? validViewport(viewport) : viewport === undefined) &&
@@ -140,6 +155,9 @@ export function isEvent(data: unknown, grants: Permission[]): data is ThemeEvent
   if (!record(data)) return false;
   const { name, value } = data;
   if (name === "dispose" || name === "suspend" || name === "resume") return only(data, ["name"]);
+  if (name === "viewport") return grants.includes("events") && validViewport(value) &&
+    only(data, ["name", "value", "canvasSize"]) && (data.canvasSize === undefined ||
+      (grants.includes("canvas") && hasValidSize(data.canvasSize) && only(data.canvasSize, ["width", "height"])));
   if (!only(data, ["name", "value"])) return false;
   if (name === "appearance") return grants.includes("appearance") && validAppearance(value);
   if (name === "bookmarks") return grants.includes("bookmarks") && validStats(value);
@@ -153,7 +171,6 @@ export function isEvent(data: unknown, grants: Permission[]): data is ThemeEvent
     [value.x, value.y].every(Number.isFinite) && Number.isInteger(value.buttons);
   if (name === "time") return Number.isSafeInteger(value);
   if (name === "action") return validName(value);
-  if (name === "viewport") return validViewport(value);
   return name === "pointermove" && record(value) && only(value, ["x", "y", "clientX", "clientY"]) &&
     [value.x, value.y, value.clientX, value.clientY].every(Number.isFinite);
 }
@@ -179,7 +196,7 @@ function validLayers(data: unknown, specs: CanvasSpec[]) {
   for (const item of data) {
     if (!record(item) || !only(item, ["index", "image"])) return false;
     const { index, image } = item;
-    if (typeof index !== "number" || !Number.isInteger(index) || seen.has(index) || !specs[index] ||
+    if (typeof index !== "number" || !Number.isInteger(index) || seen.has(index) || !specs[index] || specs[index].layer ||
         typeof image !== "string" || !image.startsWith("data:image/png;base64,iVBORw0KGgo") ||
         image.length > specs[index].width * specs[index].height * 7 + 65536) return false;
     seen.add(index);

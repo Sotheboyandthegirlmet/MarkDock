@@ -1,6 +1,6 @@
 import type { Theme } from "../template.ts";
 import { maxLogs, type Appearance, type Config, type Stats } from "./protocol.ts";
-import { canvasEvents, imagePath, type CanvasPointer } from "./canvasProtocol.ts";
+import { canvasEvents, fitCanvasSize, imagePath, type CanvasPointer } from "./canvasProtocol.ts";
 import { runScript } from "./runtime.ts";
 import { scriptStorage } from "./storage.ts";
 import type { ScriptView } from "./view.ts";
@@ -14,17 +14,25 @@ const errors = {
 
 export type Snapshot = { preview: boolean; appearance: Appearance; bookmarks: Stats };
 
-export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, initial: Snapshot,
+export function mountScript(page: HTMLElement, host: HTMLElement | null, theme: Theme, view: ScriptView, initial: Snapshot,
   report: (message: string) => void, ready: (active: boolean) => void) {
   const doc = page.ownerDocument;
   const win = doc.defaultView!;
   const permissions = theme.permissions;
   const config: Config = { permissions };
   const viewport = () => ({ width: win.innerWidth, height: win.innerHeight, scrollY: win.scrollY });
+  const auto = theme.canvases.some(c => c.auto);
+  // Without the events grant, canvas dimensions must not reveal the user's viewport or DPR.
+  const canvasSize = () => permissions.includes("events")
+    ? fitCanvasSize(theme.canvases, win.innerWidth, win.innerHeight, win.devicePixelRatio)
+    : fitCanvasSize(theme.canvases, 1280, 720, 1);
   if (permissions.includes("appearance")) config.appearance = initial.appearance;
   if (permissions.includes("bookmarks")) config.bookmarks = initial.bookmarks;
   if (permissions.includes("events")) config.viewport = viewport();
-  if (permissions.includes("canvas")) config.canvases = theme.canvases;
+  if (permissions.includes("canvas")) {
+    const size = canvasSize();
+    config.canvases = theme.canvases.map(c => c.auto ? { ...c, ...size } : c);
+  }
 
   let storage: ReturnType<typeof scriptStorage> | undefined;
   let runtime: ReturnType<typeof runScript> | undefined;
@@ -34,6 +42,7 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
   let frame = 0;
   let resized = false;
   let lastFrame = -Infinity;
+  const reduced = theme.fps === 60 ? window.matchMedia("(prefers-reduced-motion: reduce)") : undefined;
   let movement: CanvasPointer | undefined;
   let pointer: { clientX: number; clientY: number } | undefined;
   let watch: string[] = [];
@@ -67,14 +76,15 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
     if (frame || stopped || document.hidden) return;
     frame = requestAnimationFrame(time => {
       frame = 0;
-      if (resized) runtime?.send({ name: "viewport", value: viewport() });
+      if (resized) runtime?.send({ name: "viewport", value: viewport(), canvasSize: auto ? canvasSize() : undefined });
       resized = false;
       if (movement) {
         runtime?.send({ name: "canvas", value: movement });
         movement = undefined;
       }
       if (watch.includes("frame")) {
-        if (time - lastFrame >= 1000 / 30 - 0.5) {
+        const fps = reduced?.matches === false ? 60 : 30;
+        if (time - lastFrame >= 1000 / fps - 0.5) {
           lastFrame = time;
           runtime?.send({ name: "frame", value: time });
         } else schedule();
@@ -102,21 +112,37 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
     return;
   }
 
-  const elements: HTMLImageElement[] = [];
+  const elements = new Map<number, HTMLImageElement>();
+  const surfaces: OffscreenCanvas[] = [];
   signal.addEventListener("abort", () => {
-    for (const element of elements) element.removeAttribute("src");
+    for (const element of elements.values()) element.removeAttribute("src");
+    host?.replaceChildren();
   });
   const images: Record<string, string> = {};
   if (config.canvases?.length) {
+    if (typeof OffscreenCanvas === "undefined") return fail("unavailable");
     for (const [path, data] of Object.entries(theme.assets))
       if (imagePath(path) && typeof data === "string") images[path] = data;
     for (const [index, spec] of config.canvases.entries()) {
-      const element = page.querySelector<HTMLImageElement>('img[data-theme-canvas="' + spec.name + '"]');
-      if (!element || typeof OffscreenCanvas === "undefined") {
-        fail("unavailable");
-        return;
+      if (spec.layer) {
+        if (!host) return fail("unavailable");
+        // A DOM canvas transfers only once. Create fresh host-owned nodes for each session,
+        // without copying any theme attributes, class names or CSS into the parent document.
+        const canvas = document.createElement("canvas");
+        canvas.width = spec.width;
+        canvas.height = spec.height;
+        canvas.dataset.layer = spec.layer;
+        try {
+          surfaces.push(canvas.transferControlToOffscreen());
+        } catch {
+          return fail("unavailable");
+        }
+        host.append(canvas);
+        continue;
       }
-      elements.push(element);
+      const element = page.querySelector<HTMLImageElement>('img[data-theme-canvas="' + spec.name + '"]');
+      if (!element) return fail("unavailable");
+      elements.set(index, element);
       if (!permissions.includes("events")) continue;
       for (const type of canvasEvents) element.addEventListener(type, event => {
         const { pointerType, buttons } = event;
@@ -143,7 +169,7 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
     try {
       if (result.layers) {
         await Promise.all(result.layers.map(({ index, image }) => {
-          const element = elements[index];
+          const element = elements.get(index)!;
           element.src = image;
           return element.decode();
         }));
@@ -169,8 +195,17 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
     watch = result.watch;
     if (watch.includes("frame")) schedule();
     if (watch.includes("time") && timer === undefined && !document.hidden) tick();
-  }, elements.length ? images : undefined);
+  }, config.canvases?.length ? images : undefined, surfaces);
   if (permissions.includes("events")) {
+    if (auto) {
+      function watchDensity() {
+        window.matchMedia("(resolution: " + window.devicePixelRatio + "dppx)").addEventListener("change", () => {
+          resize();
+          watchDensity();
+        }, { once: true, signal });
+      }
+      watchDensity();
+    }
     win.addEventListener("resize", resize, { signal });
     win.addEventListener("scroll", resize, { signal, passive: true });
     doc.addEventListener("pointermove", (event) => {

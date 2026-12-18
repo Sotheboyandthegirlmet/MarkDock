@@ -17,12 +17,15 @@ loadEngine().then((engine) => {
       if (!session && isRun(data)) {
         grants = data.config.permissions;
         if (data.config.canvases?.length) {
-          const surfaces = data.config.canvases.map(({ width, height }) => new OffscreenCanvas(width, height));
-          painter = createPainter(surfaces, data.images ?? {});
+          let next = 0;
+          const surfaces = data.config.canvases.map(({ width, height, layer }) =>
+            layer ? data.surfaces![next++] : new OffscreenCanvas(width, height));
+          painter = createPainter(surfaces, data.images ?? {}, data.config.canvases);
         }
         session = createSession(engine, data);
         result = session.execute();
       } else if (session && isEvent(data, grants)) {
+        if (data.name === "viewport" && data.canvasSize) painter?.resize(data.canvasSize);
         result = session.execute(data);
       } else {
         throw new Error("Invalid message");

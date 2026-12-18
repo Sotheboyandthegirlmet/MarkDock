@@ -144,6 +144,7 @@ export default function ThemePage(props: Props) {
   const defaults = theme.apiVersion >= 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
   const [body, setBody] = useState<HTMLElement | null>(null);
   const page = useRef<HTMLDivElement>(null);
+  const layers = useRef<HTMLDivElement>(null);
   const clock = useMemo(createThemeClock, [theme]);
   useLayoutEffect(() => {
     if (!page.current) return;
@@ -184,6 +185,8 @@ export default function ThemePage(props: Props) {
   const controller = useRef<ReturnType<typeof mountScript>>(undefined);
   const [status, setStatus] = useState<{ view: ScriptView; active: boolean }>();
   const ready = status?.view === view && status.active;
+  const hasLayers = scriptsEnabled && !!theme.script && theme.canvases.some(c => c.layer);
+  const hasBackground = ready && theme.canvases.some(c => c.layer === "background");
   const snapshot = {
     preview: props.preview,
     appearance: { dark, accent: props.accent, layout: actions.layout },
@@ -193,7 +196,7 @@ export default function ThemePage(props: Props) {
     reportScript("");
     setStatus(undefined);
     if (!page.current || !body || !scriptsEnabled || theme.apiVersion !== 3 || !theme.script) return;
-    controller.current = mountScript(page.current, theme, view, snapshot, reportScript, active => setStatus({ view, active }));
+    controller.current = mountScript(page.current, layers.current, theme, view, snapshot, reportScript, active => setStatus({ view, active }));
     return () => {
       controller.current?.stop();
       controller.current = undefined;
@@ -287,7 +290,7 @@ export default function ThemePage(props: Props) {
       const tag = el.localName;
       switch (tag) {
         case "ls-canvas":
-          if (!scriptsEnabled || !theme.script || (status?.view === view && !status.active)) return null;
+          if (!attributes || !scriptsEnabled || !theme.script || (status?.view === view && !status.active)) return null;
           return <img key={i} className={className} data-theme-canvas={name}
             alt="" aria-hidden="true" draggable={false} {...attributes} />;
         case "ls-button":
@@ -550,9 +553,11 @@ export default function ThemePage(props: Props) {
   const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/ ${location.origin}/icon.svg ${location.origin}/api/logo; font-src data:; media-src blob:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
   return (
     <>
+      {hasLayers && <div ref={layers} className="themeLayers" aria-hidden="true" hidden={!ready} />}
       <iframe
         className="themeFrame"
-        style={!body ? { backgroundColor: theme.background } : undefined}
+        style={!body ? { backgroundColor: theme.background } :
+          hasBackground ? { backgroundColor: "transparent", colorScheme: "normal" } : undefined}
         title={theme.name}
         sandbox="allow-same-origin"
         srcDoc={shell}
@@ -564,6 +569,7 @@ export default function ThemePage(props: Props) {
           <div
             ref={page}
             className="ls-page"
+            data-canvas-background={hasBackground || undefined}
             data-dark={props.dark}
             data-layout={actions.layout}
             data-sidebar={actions.sidebar}

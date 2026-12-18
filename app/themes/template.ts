@@ -5,7 +5,7 @@ import { layoutNames, layoutPath, parseLayout, type Layout, type LayoutName } fr
 import { compileSystem } from "./system.ts";
 import { parseStartup, type Startup } from "./startupConfig.ts";
 import { validName, type Permission } from "./sandbox/protocol.ts";
-import { validSize, withinBudget, type CanvasSpec } from "./sandbox/canvasProtocol.ts";
+import { validSize, withinBudget, type CanvasDeclaration } from "./sandbox/canvasProtocol.ts";
 import type { readScript } from "./sandbox/script.ts";
 
 const tags = new Set(
@@ -68,7 +68,7 @@ type Context = {
   classes: Set<string>;
   ids: Set<string>;
   targets: Set<string>;
-  canvases: CanvasSpec[];
+  canvases: CanvasDeclaration[];
   assets: Assets;
   props: Map<Element, NativeProps>;
 };
@@ -90,16 +90,23 @@ function fragment(html: string, context: Context, component?: ComponentName) {
     const canvas = context.apiVersion === 3 && !component && tag === "ls-canvas";
     if (canvas) {
       const name = el.getAttribute("name");
-      const width = el.getAttribute("width") ?? "300";
-      const height = el.getAttribute("height") ?? "150";
+      const layer = el.getAttribute("layer") ?? "inline";
+      requireValid(layer === "inline" || layer === "background" || layer === "foreground", "不支持的画布图层");
       requireValid(validName(name) && !context.canvases.some(item => item.name === name), "画布需要唯一的有效名称");
       requireValid(!el.childNodes.length && !el.closest(controls + ",ls-if,ls-categories,ls-groups,summary"),
         "ls-canvas 应为空，且只能放在首页的非循环、非条件、非交互区域");
-      const spec = { name, width: Number(width), height: Number(height) };
-      requireValid(/^[1-9]\d{0,3}$/.test(width) && /^[1-9]\d{0,3}$/.test(height) && validSize(spec), "画布宽高应为 1–4096 的整数");
-      context.canvases.push(spec);
+      const width = el.getAttribute("width"), height = el.getAttribute("height");
+      if (layer !== "inline" && width === null && height === null) {
+        context.canvases.push({ name, layer, auto: true });
+      } else {
+        requireValid(layer === "inline" || (width !== null && height !== null), "全屏画布请同时指定或省略宽高");
+        const size = { width: Number(width ?? 300), height: Number(height ?? 150) };
+        requireValid(/^[1-9]\d{0,3}$/.test(width ?? "300") && /^[1-9]\d{0,3}$/.test(height ?? "150") && validSize(size),
+          "画布宽高应为 1–4096 的整数");
+        context.canvases.push(layer === "inline" ? { name, ...size } : { name, layer, ...size });
+        if (layer === "inline") context.props.set(el, size);
+      }
       requireValid(withinBudget(context.canvases), "画布最多 4 个，总像素不能超过 4194304");
-      context.props.set(el, { width: spec.width, height: spec.height });
     }
     const allowed = canvas || button || (component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion >= 2 && pageSlots.has(tag)));
     if (context.apiVersion >= 2 && !allowed) {
@@ -108,7 +115,7 @@ function fragment(html: string, context: Context, component?: ComponentName) {
       requireValid((tags.has(tag) || allowed) && !el.closest("svg"), "不支持的标签：" + tag);
       for (const attr of el.attributes)
         requireValid(
-          attr.name === "class" || (canvas && ["width", "height"].includes(attr.name)) ||
+          attr.name === "class" || (canvas && ["width", "height", "layer"].includes(attr.name)) ||
             (attr.name === "name" && (button || canvas || ["ls-action", "ls-if", "ls-icon", "ls-command", "ls-menu-items"].includes(tag))),
           "不支持的属性：" + attr.name,
         );
@@ -308,7 +315,7 @@ export function restoreTheme(compiled: CompiledTheme, entry?: ReturnType<typeof 
   const startup = parseStartup(compiled.startup, compiled.apiVersion, compiled.assets);
   // Never accept executable code from the compiled output cache.
   const script = compiled.apiVersion === 3 ? entry : undefined;
-  return { ...compiled, script: script?.script, permissions: script?.permissions ?? [], storageId: script?.storageId,
+  return { ...compiled, script: script?.script, permissions: script?.permissions ?? [], storageId: script?.storageId, fps: script?.fps,
     startup, tokens, systemCSS, ...template };
 }
 

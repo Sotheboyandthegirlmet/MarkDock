@@ -1169,6 +1169,16 @@ p[role="alert"],
     transition: none;
   }
 }
+.themeLayers canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  pointer-events: none;
+}
+.themeLayers canvas[data-layer="foreground"] {
+  z-index: 1;
+}
 .themeFrame {
   display: block;
   position: fixed;

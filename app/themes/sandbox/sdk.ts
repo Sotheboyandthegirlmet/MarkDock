@@ -98,7 +98,8 @@ export const sdk = String.raw`
   globalThis.MarkDock = api;
   return {
     dispatch(json) {
-      const { name, value } = parse(json);
+      const { name, value, canvasSize } = parse(json);
+      if (name === "viewport" && canvasSize) for (const resize of resizers) resize(canvasSize);
       if (name === "frame") return animate(value);
       if (name === "canvas") {
         const { index, ...event } = value;

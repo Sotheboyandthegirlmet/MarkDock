@@ -118,6 +118,7 @@ export function unpack(bytes: Uint8Array) {
     script: script?.script,
     permissions: script?.permissions ?? [],
     storageId: script?.storageId,
+    fps: script?.fps,
     name: meta.name as string,
     pixelChrome: meta.apiVersion === 1 && meta.chrome === "pixel",
     tokens: parseTokens(meta.tokens, meta.apiVersion),

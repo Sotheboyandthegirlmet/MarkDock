@@ -1,4 +1,7 @@
-export type CanvasSpec = { name: string; width: number; height: number };
+export type CanvasSize = { width: number; height: number };
+type CanvasLayer = "background" | "foreground";
+export type CanvasSpec = CanvasSize & { name: string; layer?: CanvasLayer; auto?: true };
+export type CanvasDeclaration = CanvasSpec | { name: string; layer: CanvasLayer; auto: true; width?: never; height?: never };
 export const maxCanvases = 4;
 export const maxSide = 4096;
 export const maxPixels = 4 * 1024 * 1024;
@@ -15,12 +18,29 @@ export type CanvasPointer = {
   buttons: number;
 };
 
-export function validSize({ width, height }: CanvasSpec) {
+export function validSize({ width, height }: CanvasSize) {
   return [width, height].every(n => Number.isInteger(n) && n >= 1 && n <= maxSide);
 }
 
-export function withinBudget(list: CanvasSpec[]) {
-  return list.length <= maxCanvases && list.reduce((sum, item) => sum + item.width * item.height, 0) <= maxPixels;
+export function withinBudget(list: CanvasDeclaration[]) {
+  // Reserve at least one pixel for each layer whose dimensions are not resolved yet.
+  return list.length <= maxCanvases &&
+    list.reduce((sum, item) => sum + (item.width === undefined ? 1 : item.width * item.height), 0) <= maxPixels;
+}
+
+// Fixed buffers keep their exact dimensions. Divide the remaining budget among
+// viewport layers and preserve aspect ratio, including on very wide displays.
+export function fitCanvasSize(list: CanvasDeclaration[], width: number, height: number, dpr: number): CanvasSize {
+  const count = list.filter(c => c.auto).length;
+  const fixed = list.reduce((sum, c) => sum + (c.auto ? 0 : c.width * c.height), 0);
+  const budget = Math.floor((maxPixels - fixed) / Math.max(1, count));
+  width = Math.max(1, width);
+  height = Math.max(1, height);
+  const scale = Math.min(dpr, maxSide / Math.max(width, height), Math.sqrt(budget / (width * height)));
+  return {
+    width: Math.max(1, Math.min(budget, Math.floor(width * scale))),
+    height: Math.max(1, Math.min(budget, Math.floor(height * scale))),
+  };
 }
 
 // Shared with the QuickJS facade. Only fixed, numeric-argument methods go here.

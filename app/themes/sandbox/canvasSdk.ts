@@ -2,7 +2,7 @@ import { canvasEvents, defaults, extraMethods, maxCommands, maxDepth, maxStops, 
 
 // Included in the QuickJS closure. No native canvas, bitmap or host function crosses into the VM.
 export const canvasSdk = String.raw`
-  const draw = [], frames = new Map();
+  const draw = [], frames = new Map(), resizers = [];
   let frameId = 0;
   if (allowed("canvas")) {
     const surfaces = new Map();
@@ -19,7 +19,15 @@ export const canvasSdk = String.raw`
         draw.push([index, op, ...args]);
       };
       const stack = [];
-      let style = ${JSON.stringify(defaults)};
+      const initialStyle = () => (${JSON.stringify(defaults)});
+      let style = initialStyle();
+      if (spec.auto) resizers.push(({ width, height }) => {
+        if (width === spec.width && height === spec.height) return;
+        spec.width = width;
+        spec.height = height;
+        stack.length = 0;
+        style = initialStyle();
+      });
       const ctx = {
         createLinearGradient: (x0, y0, x1, y1) => makeGradient([x0, y0, x1, y1]),
         createRadialGradient: (x0, y0, r0, x1, y1, r1) => makeGradient([x0, y0, r0, x1, y1, r1]),
@@ -38,8 +46,12 @@ export const canvasSdk = String.raw`
           send(op, ...args);
         };
       }
-      const canvas = { ...spec, getContext: kind => kind === "2d" ? ctx : null };
-      if (allowed("events")) canvas.on = (type, fn) => {
+      const canvas = {
+        name: spec.name, layer: spec.layer || "inline",
+        get width() { return spec.width }, get height() { return spec.height },
+        getContext: kind => kind === "2d" ? ctx : null
+      };
+      if (!spec.layer && allowed("events")) canvas.on = (type, fn) => {
         if (!${JSON.stringify(canvasEvents)}.includes(type)) throw new TypeError("Invalid canvas event");
         return on("canvas:" + index + ":" + type, fn);
       };

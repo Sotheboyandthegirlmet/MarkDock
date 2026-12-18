@@ -798,10 +798,79 @@ sky.on?.("pointerdown", point => {
 })
 ```
 
-- 画布仅放在首页固定区域，不能放入条件、循环、按钮或组件模板。名称遵守脚本键名规则，全页唯一。`data-theme-canvas` 由系统生成。宽高是只读的绘图像素数，默认 300 × 150。CSS 可以单独缩放显示尺寸。多层场景可在同一容器内叠放不同名称的画布。
-- `MarkDock.canvas.get(name)` 找不到时返回 `undefined`。每个画布有独立的 `getContext("2d")`，其他类型返回 `null`。像素、路径和样式会跨帧保留。每条新路径都应从 `beginPath()` 开始。
-- `requestAnimationFrame(fn)` 返回可取消的编号，回调接收以毫秒为单位的帧时间。一次请求只执行一次，继续播放需再次请求。宿主按约 30 帧/秒封顶，隐藏时暂停。恢复后时间可能跳变，物理动画应限制步长。每次最多等待 32 个回调。
-- 声明 `events` 后可用 `canvas.on(type, fn)`，返回退订函数。支持 `pointerdown`、`pointermove`、`pointerup`、`pointercancel`、`pointerleave`。只发送主指针的 `type pointerType buttons x y`，其中 `x y` 使用画布绘图坐标。移动按帧合并。给画布加留白或边框时建议装进外层容器。
+- 画布仅放在首页固定区域，不能放入条件、循环、按钮或组件模板。名称遵守脚本键名规则，全页唯一。`data-theme-canvas` 由系统生成。
+- `MarkDock.canvas.get(name)` 找不到时返回 `undefined`。每个画布提供只读的 `layer`、`width`、`height` 和独立的 `getContext("2d")`，其他上下文类型返回 `null`。像素、路径和样式会跨帧保留。每条新路径都应从 `beginPath()` 开始。
+- `requestAnimationFrame(fn)` 返回可取消的编号，回调接收以毫秒为单位的帧时间。一次请求只执行一次，继续播放需再次请求。隐藏时暂停，恢复后时间可能跳变，物理动画应限制步长。每次最多等待 32 个回调。
+- 声明 `events` 后，局部画布可用 `canvas.on(type, fn)`，返回退订函数。支持 `pointerdown`、`pointermove`、`pointerup`、`pointercancel`、`pointerleave`。只发送主指针的 `type pointerType buttons x y`，其中 `x y` 使用画布绘图坐标。移动按帧合并。给画布加留白或边框时建议装进外层容器。
+
+#### 组合全屏和局部画布
+
+| `layer` | 显示位置 | 常见用途 |
+|---|---|---|
+| `background` | 固定在主题 iframe 下方，铺满视口 | 星空、动态壁纸 |
+| `inline`（默认） | 位于模板中的声明位置，默认 300 × 150，可用 CSS 缩放 | 可点击的图表、卡片动画 |
+| `foreground` | 固定在主题 iframe 上方，低于宿主的预览条、设置和弹窗 | 飘雪、指针光晕 |
+
+例如，在首页中同时声明三层。全屏画布不占用文档布局，同一层中后声明的画布叠在前面。主题的类名和 CSS 只作用于 iframe 内部。
+
+```html
+<ls-canvas name="night" layer="background"></ls-canvas>
+<ls-canvas name="dial" width="96" height="96"></ls-canvas>
+<ls-canvas name="glow" layer="foreground"></ls-canvas>
+```
+
+在 `theme.json` 中为 `script` 配置 `{ "entry": "theme.js", "permissions": ["canvas", "events"], "fps": 60 }`。可选的 `fps` 限定为 30 或 60，默认 30，用户偏好减少动态效果时上限为 30。脚本和绘制耗时会影响实际帧率，宿主会等待上一批完成并合并积压帧。
+
+让 `html`、`body` 和需要透出背景的区域保持透明。背景图层就绪后，宿主会给 `.ls-page` 添加 `data-canvas-background`，可用它切换静态底色。
+
+```css
+html, body { background: transparent }
+.ls-page { min-height: 100dvh; color: white }
+.ls-page:not([data-canvas-background]) { background: #102341 }
+```
+
+全屏画布不拦截点击或触摸，也不提供 `canvas.on`。使用 `MarkDock.on("pointermove", ...)` 的归一化坐标绘制跟随效果。下面的示例只在指针移动或视口变化时重绘。
+
+```js
+const night = MarkDock.canvas.get("night")
+const dial = MarkDock.canvas.get("dial")
+const glow = MarkDock.canvas.get("glow")
+let x = 0.5, y = 0.5
+function paintGlow() {
+  const ctx = glow.getContext("2d")
+  ctx.clearRect(0, 0, glow.width, glow.height)
+  ctx.fillStyle = "#92cdff55"
+  ctx.beginPath()
+  ctx.arc(x * glow.width, y * glow.height, 22, 0, 2 * Math.PI)
+  ctx.fill()
+}
+function paintSky() {
+  const ctx = night.getContext("2d")
+  const sky = ctx.createLinearGradient(0, 0, 0, night.height)
+  sky.addColorStop(0, "#102341")
+  sky.addColorStop(1, "#235c72")
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, night.width, night.height)
+  paintGlow()
+}
+paintSky()
+MarkDock.on("viewport", paintSky)
+MarkDock.on("pointermove", p => { x = p.x; y = p.y; paintGlow() })
+const ink = dial.getContext("2d")
+ink.strokeStyle = "#fff"
+ink.beginPath()
+ink.arc(48, 48, 44, 0, 2 * Math.PI)
+ink.stroke()
+dial.on("pointerdown", p => { ink.fillStyle = "#fff"; ink.fillRect(p.x, p.y, 3, 3) })
+```
+
+全屏画布的 `width` 和 `height` 可以同时指定，绘图像素数固定，显示时拉伸到整个视口。同时省略时按以下规则分配。
+
+- 有 `events` 权限时，按视口尺寸和设备像素比计算。窗口或像素比变化时，宿主会在 `viewport` 回调前更新尺寸。绘图尺寸实际改变的画布会清空像素、路径、样式和保存栈，请重新绘制。仅滚动时保留绘图状态。
+- 没有 `events` 权限时，以固定 1280 × 720 为目标，避免通过画布尺寸读取视口信息。
+- 先扣除固定画布占用的像素，再将剩余额度平分给自动尺寸的画布，必要时等比降低分辨率。绘制时请读取当前的 `canvas.width` 和 `canvas.height`。
+
+#### 绘图接口与限制
 
 | 2D 接口 | 支持范围 |
 |---|---|
@@ -812,7 +881,7 @@ sky.on?.("pointerdown", point => {
 | 文字 | `fillText strokeText font textAlign textBaseline`。每次最多 256 个 UTF-16 码元。使用系统字体，字号 1–256px，例如 `bold 18px sans-serif` |
 | 图片 | `drawImage` 的第一个参数是包内 PNG、JPEG 或静态 WebP 路径。支持原尺寸、缩放与裁切三种形式。例如 `ctx.drawImage("assets/bird.png", i * 32, 0, 32, 32, x, y, 64, 64)` 可播放精灵图。像素风可设 `imageSmoothingEnabled = false` |
 
-绘制由独立 Worker 中的 OffscreenCanvas 执行。禁脚本 iframe 用带有 `data-theme-canvas` 的 `img` 显示更新过的 PNG 图层，请用画布的类名设置样式。每次更新都需要编码和解码。建议把静态背景与动画分层，缩小频繁更新的图层，避免全屏重绘。脚本只提交白名单指令，不能读取像素、导出画布、获取真实上下文或请求外部图片。浏览器缺少离屏画布能力、脚本关闭或异常时移除画布，请保留静态背景和导航。
+所有绘制均由独立 Worker 中的 OffscreenCanvas 执行。全屏画布通过 `transferControlToOffscreen()` 直接显示，跳过 PNG 编解码。局部画布在禁脚本 iframe 内用带有 `data-theme-canvas` 的 `img` 显示，仅更新发生绘制的图层。建议缩小频繁重绘的局部画布。脚本只提交白名单指令，不能读取像素、导出画布、获取真实上下文或请求外部图片。浏览器缺少所需的离屏画布或转移能力、脚本关闭或异常时移除画布，请保留静态背景和导航。
 
 - 最多 4 张画布，单边 1–4096，合计最多 4,194,304 像素。图片按首次使用解码，每个会话最多 16 张，单边不超过 4096，另有合计 4,194,304 像素的解码额度。
 - 一次初始化或事件的所有画布合计最多 1024 条指令（含属性赋值），其中实际绘制或清除最多 256 次。数值参数范围 ±32768，半径不能为负。单条路径最多 1024 段，重复填充、描边累计最多 4096 段。矩形和图片按缩放面积估算，每批最多 33,554,432 像素。

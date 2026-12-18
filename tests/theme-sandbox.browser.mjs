@@ -323,6 +323,134 @@ test("离屏画布绘制真实像素，按帧暂停恢复，指针按 CSS 比例
   assert.deepEqual(errors, []);
 });
 
+test("原生背景、局部 PNG 和前景混排，缩放保留会话，停用、取消和传输失败恢复静态页面", async t => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 800, height: 500 }, deviceScaleFactor: 2 });
+  page.setDefaultTimeout(8000);
+  const errors = [], workers = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("worker", w => workers.push(w));
+  const files = {
+    "theme.json": strToU8(JSON.stringify({ apiVersion: 3, name: "混合绘图",
+      script: { entry: "theme.js", permissions: ["events", "canvas"], fps: 60 } })),
+    "index.html": strToU8(`
+      <ls-canvas name="back" layer="background" class="not-host"></ls-canvas>
+      <ls-canvas name="local" width="60" height="40" class="local"></ls-canvas>
+      <ls-canvas name="front" layer="foreground" width="100" height="100"></ls-canvas>
+      <ls-button name="press" class="press">切换</ls-button>
+      <ls-action name="settings">设置</ls-action><ls-search></ls-search>
+      <ls-groups><ls-category></ls-category><ls-bookmark>{{ name }}</ls-bookmark></ls-groups>`),
+    "style.css": strToU8(`
+      .local{position:fixed;z-index:2;left:25%;top:50%;width:50%;height:10%}
+      .press{position:fixed;z-index:2;right:20%;top:70%}
+      .ls-page:not([data-canvas-background]){background:#fff;min-height:100vh}
+      body{padding-top:80px}
+    `),
+    "theme.js": strToU8(`
+      const back = MarkDock.canvas.get("back"), ctx = back.getContext("2d");
+      const local = MarkDock.canvas.get("local"), ink = local.getContext("2d");
+      const front = MarkDock.canvas.get("front"), glow = front.getContext("2d");
+      if (typeof document !== "undefined" || typeof OffscreenCanvas !== "undefined" || back.on) throw 1;
+      function paint() {
+        ctx.fillStyle = "#22aa66";
+        ctx.fillRect(0, 0, back.width, back.height);
+        MarkDock.state.set("size", back.width + "x" + back.height);
+      }
+      paint();
+      MarkDock.on("viewport", paint);
+      ink.fillStyle = "#1234ff";
+      ink.fillRect(0, 0, 60, 40);
+      local.on("pointerdown", () => MarkDock.state.set("clicked", true));
+      MarkDock.on("action:press", () => {
+        if (MarkDock.state.get("pressed")) throw 1;
+        MarkDock.state.set("pressed", true);
+      });
+      requestAnimationFrame(() => {
+        glow.fillStyle = "#ef1234";
+        glow.fillRect(50, 0, 50, 100);
+        MarkDock.state.set("drawn", true);
+      });
+    `),
+  };
+  const upload = () => page.getByLabel("导入主题 ZIP").setInputFiles({
+    name: "layers.zip", mimeType: "application/zip", buffer: Buffer.from(zipSync(files)),
+  });
+  const frame = page.frameLocator("iframe.themeFrame");
+  const layers = page.locator(".themeLayers canvas");
+  const ready = size => frame.locator('[data-theme-drawn][data-theme-size="' + size + '"]').waitFor();
+  async function colors() {
+    const { data, info } = await sharp(await page.screenshot({ scale: "css" })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const color = x => {
+      const offset = (Math.floor(info.height * .55) * info.width + Math.floor(info.width * x)) * 3;
+      return data.subarray(offset, offset + 3).toString("hex");
+    };
+    return [color(.1), color(.4), color(.6)];
+  }
+  async function checkPixels() {
+    // The startup cover fades out independently of the Worker and browser compositor.
+    const expected = ["22aa66", "1234ff", "ef1234"];
+    for (let i = 0; i < 12; i++) {
+      const pixels = await colors();
+      if (pixels.every((p, j) => p === expected[j])) return;
+      await delay(50);
+    }
+    assert.deepEqual(await colors(), expected);
+  }
+  const open = () => page.locator('[data-action="settings"]').click();
+  await page.goto(origin);
+  await open();
+  await upload();
+  await ready("1600x1000");
+  assert.equal(await layers.count(), 2);
+  assert.equal(await page.locator(".not-host").count(), 0);
+  assert.equal(await page.locator("iframe.themeFrame").getAttribute("sandbox"), "allow-same-origin");
+  assert.match(await frame.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content"), /script-src 'none'/);
+  assert.equal(await frame.locator("img[data-theme-canvas]").count(), 1);
+  await checkPixels();
+  await frame.locator(".local").click({ position: { x: 280, y: 25 } });
+  await frame.locator("[data-theme-clicked]").waitFor();
+  await frame.locator(".press").click();
+  await frame.locator("[data-theme-pressed]").waitFor();
+  await page.setViewportSize({ width: 500, height: 750 });
+  await ready("1000x1500");
+  await checkPixels();
+  assert.equal(workers.length, 1);
+  await page.getByText("取消预览", { exact: true }).click();
+  await layers.first().waitFor({ state: "detached" });
+  await open();
+  await upload();
+  await ready("1000x1500");
+  await page.getByText("应用主题", { exact: true }).click();
+  await page.locator(".previewBar").waitFor({ state: "detached" });
+  assert.equal(workers.length, 2);
+  await page.reload();
+  await ready("1000x1500");
+  await checkPixels();
+  await page.locator(".themeExit").click();
+  const toggle = page.getByLabel("启用主题脚本");
+  await toggle.uncheck();
+  await layers.first().waitFor({ state: "detached" });
+  await toggle.check();
+  await ready("1000x1500");
+  assert.equal(await layers.count(), 2);
+  await page.keyboard.press("Escape");
+  await frame.locator(".press").click();
+  await frame.locator("[data-theme-pressed]").waitFor();
+  await frame.locator(".press").click();
+  await layers.first().waitFor({ state: "detached" });
+  await frame.locator(".ls-page:not([data-canvas-background])").waitFor();
+  assert.equal(await frame.locator("img[data-theme-canvas]").count(), 0);
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.transferControlToOffscreen = undefined; });
+  await page.reload();
+  await page.getByRole("alert").filter({ hasText: /无法启动/ }).waitFor();
+  assert.equal(await layers.count(), 0);
+  await frame.locator("input").fill("GitHub");
+  await frame.locator(".ls-open").first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test("点击遮罩、关闭、取消和 Escape 都保留弹窗及遮罩的退场动画，减少动态效果立即关闭", async (t) => {
   const origin = await testOrigin(t);
   const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });

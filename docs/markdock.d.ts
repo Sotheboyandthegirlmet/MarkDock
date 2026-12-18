@@ -39,12 +39,17 @@ export interface ThemeGradient {
 }
 export type ThemeCanvas<P extends Permission> = {
   readonly name: string;
+  /** Drawing pixels. Auto-sized layers can change dimensions before a viewport event. */
   readonly width: number;
   readonly height: number;
   getContext(kind: "2d"): ThemeContext2D<P>;
-} & ("events" extends P ? {
+} & (("events" extends P ? {
+  readonly layer: "inline";
   on(type: CanvasPointer["type"], fn: (event: CanvasPointer) => unknown): Unsubscribe;
-} : {});
+} : { readonly layer: "inline" }) | {
+  readonly layer: "background" | "foreground";
+  readonly on?: never;
+});
 
 type ImagePath = `assets/${string}.${"png" | "jpg" | "jpeg" | "webp"}`;
 export interface ThemeContext2D<P extends Permission> {

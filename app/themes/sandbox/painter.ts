@@ -1,20 +1,35 @@
 import { canvasImages } from "./canvasImages.ts";
-import { defaults, extraMethods, gradient, maxCommands, maxDepth, methods, paintOps, type DrawCommand } from "./canvasProtocol.ts";
+import {
+  defaults, extraMethods, gradient, maxCommands, maxDepth, methods, paintOps, withinBudget,
+  type CanvasSize, type CanvasSpec, type DrawCommand,
+} from "./canvasProtocol.ts";
 import type { Layer } from "./protocol.ts";
 
 // Worker-only API. The application TypeScript project targets lib.dom.
 declare const FileReaderSync: new () => { readAsDataURL(blob: Blob): string };
 
-function layer(surface: OffscreenCanvas) {
-  // Every dirty layer is read back. Avoid a GPU round trip on each encoded frame.
-  const ctx = surface.getContext("2d", { willReadFrequently: true });
+function layer(surface: OffscreenCanvas, direct: boolean) {
+  // Only inline layers require pixel readback. Let the browser accelerate direct layers.
+  const ctx = surface.getContext("2d", { willReadFrequently: !direct });
   if (!ctx) throw new Error("Canvas 2D unavailable");
-  return { ctx, depth: 0, segments: 0, areaScale: 1, pixels: surface.width * surface.height };
+  return { ctx, direct, depth: 0, segments: 0, areaScale: 1, pixels: surface.width * surface.height };
 }
 
-export function createPainter(surfaces: OffscreenCanvas[], images: Record<string, string>) {
-  const layers = surfaces.map(layer);
+export function createPainter(surfaces: OffscreenCanvas[], images: Record<string, string>, specs: CanvasSpec[]) {
+  const layers = surfaces.map((surface, index) => layer(surface, !!specs[index].layer));
   const bitmaps = canvasImages(images);
+
+  function resize(size: CanvasSize) {
+    if (!withinBudget(specs.map(c => c.auto ? { ...c, ...size } : c))) throw new Error("Canvas budget exceeded");
+    surfaces.forEach((surface, index) => {
+      if (!specs[index].auto || (surface.width === size.width && surface.height === size.height)) return;
+      // Shrink first so rotating a tall buffer cannot temporarily allocate a square one.
+      if (size.height < surface.height) surface.height = size.height;
+      if (size.width !== surface.width) surface.width = size.width;
+      if (size.height !== surface.height) surface.height = size.height;
+      layers[index] = layer(surface, true);
+    });
+  }
 
   // Only validated QuickJS batches reach this Worker-local renderer. State, paths and
   // pixels persist across events, so their limits must persist across batches too.
@@ -39,7 +54,7 @@ export function createPainter(surfaces: OffscreenCanvas[], images: Record<string
         } else Reflect.set(ctx, op, value);
         continue;
       }
-      if (paintOps.has(op)) dirty.add(index);
+      if (!target.direct && paintOps.has(op)) dirty.add(index);
       if (op === "save" && ++target.depth > maxDepth) throw new Error("Canvas stack full");
       if (op === "restore" && target.depth) target.depth--;
       if (op === "beginPath") target.segments = 0;
@@ -66,11 +81,10 @@ export function createPainter(surfaces: OffscreenCanvas[], images: Record<string
         target.areaScale = Math.abs(a * d - b * c);
       }
     }
-    // A script-disabled iframe renders <canvas> fallback content. Publish only changed
-    // layers as lossless images, keeping the live drawing buffers in this Worker.
+    // Native layers present directly. Only changed inline images cross the message channel.
     return Promise.all([...dirty].map(async (index): Promise<Layer> => ({
       index, image: new FileReaderSync().readAsDataURL(await surfaces[index].convertToBlob({ type: "image/png" })),
     })));
   }
-  return { paint, close: bitmaps.close };
+  return { paint, resize, close: bitmaps.close };
 }

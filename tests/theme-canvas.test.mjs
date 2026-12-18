@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { parseTemplate, restoreTheme } from "../app/themes/template.ts";
 import { createSession, loadEngine } from "../app/themes/sandbox/engine.ts";
 import { isRun, isEvent, isReply } from "../app/themes/sandbox/protocol.ts";
-import { maxCommands, maxDepth } from "../app/themes/sandbox/canvasProtocol.ts";
+import { fitCanvasSize, maxCommands, maxDepth, maxPixels, validSize, withinBudget } from "../app/themes/sandbox/canvasProtocol.ts";
+import { readScript } from "../app/themes/sandbox/script.ts";
 import { canvasImages } from "../app/themes/sandbox/canvasImages.ts";
 import { createPainter } from "../app/themes/sandbox/painter.ts";
 
@@ -37,6 +38,19 @@ test("开发规范里的画布示例既可单独播放，也可选用指针", t 
   }
 });
 
+test("混合图层文档示例可绘制三层，移动指针只重绘前景", t => {
+  const section = readFileSync("docs/THEME.md", "utf8").split("#### 组合全屏和局部画布")[1];
+  const snippet = lang => section.split("```" + lang)[1].split("```")[0];
+  const permissions = ["events", "canvas"];
+  const specs = parseTemplate(snippet("html") + home, 3, {}, {}, permissions).canvases;
+  const canvases = specs.map(c => c.auto ? { ...c, width: 500, height: 500 } : c);
+  const execute = session(t, snippet("js"), { permissions, canvases, viewport });
+  assert.deepEqual(new Set(execute().draw.map(c => c[0])), new Set([0, 1, 2]));
+  const moved = execute({ name: "pointermove", value: { x: 0.2, y: 0.5, clientX: 100, clientY: 250 } });
+  assert.deepEqual(moved.draw.find(c => c[1] === "arc").slice(0, 4), [2, "arc", 100, 250]);
+  assert.ok(moved.draw.every(c => c[0] === 2));
+});
+
 test("首页固定画布必须有 v3 权限，导入与缓存都检查位置、数量和像素上限", () => {
   const html = canvas + '<ls-canvas name="lake"></ls-canvas>' + home;
   const parse = extra => parseTemplate(extra + home, 3, {}, {}, ["canvas"]);
@@ -55,6 +69,53 @@ test("首页固定画布必须有 v3 权限，导入与缓存都检查位置、�
   ]) assert.throws(() => parse(extra), extra);
   assert.throws(() => parseTemplate(home.replace("<ls-groups>", "<ls-groups>" + canvas), 3, {}, {}, ["canvas"]));
   assert.throws(() => parseTemplate(home, 3, { dock: canvas }, {}, ["canvas"]));
+});
+
+test("全屏图层按声明顺序混排，固定尺寸优先，自动尺寸共用像素额度", () => {
+  const extra = '<ls-canvas layer="background" name="back"></ls-canvas>' + canvas +
+    '<ls-canvas layer="foreground" name="front"></ls-canvas>';
+  const parse = html => parseTemplate(html + home, 3, {}, {}, ["canvas"]).canvases;
+  const list = parse(extra);
+  assert.deepEqual(list, [{ name: "back", layer: "background", auto: true }, canvases[0],
+    { name: "front", layer: "foreground", auto: true }]);
+  assert.deepEqual(parse(canvas.replace("class", 'layer="inline" class')), [canvases[0]]);
+  assert.deepEqual(parse(canvas.replace("class", 'layer="foreground" class')), [{ ...canvases[0], layer: "foreground" }]);
+  assert.deepEqual(fitCanvasSize(list, 600, 360, 2), { width: 1200, height: 720 });
+  for (const [w, h] of [[3840, 2160], [1, 80000], [0, 0], [600, 1200]]) {
+    const size = fitCanvasSize(list, w, h, 3);
+    assert.ok(validSize(size));
+    assert.ok(withinBudget(list.map(c => c.auto ? { ...c, ...size } : c)));
+  }
+  for (const bad of [extra.replace("background", "popup"), extra.replace("background", ""),
+    extra.replace('name="back"', 'name="back" width="800"'), extra.replace("960", "2048").replace("540", "2048")])
+    assert.throws(() => parse(bad));
+  const script = (fps, permissions = ["canvas"]) => readScript({ apiVersion: 3,
+    script: { entry: "theme.js", fps, permissions } }, new TextEncoder().encode("42"), new Uint8Array());
+  assert.equal(script(60).fps, 60);
+  assert.equal(script(30).fps, 30);
+  for (const fps of [0, 120, "60", null]) assert.throws(() => script(fps), /fps/);
+  assert.throws(() => script(60, []), /canvas/);
+});
+
+test("视口变化在回调前同步画布尺寸与绘图状态，滚动和固定图层不会清空状态", t => {
+  const permissions = ["events", "canvas"];
+  const execute = session(t, `
+    const sky = MarkDock.canvas.get("sky"), ctx = sky.getContext("2d");
+    const lake = MarkDock.canvas.get("lake").getContext("2d");
+    if (sky.layer !== "background" || sky.on || sky.transferControlToOffscreen || !lake.canvas.on) throw 1;
+    ctx.globalAlpha = 0.25; ctx.save(); lake.globalAlpha = 0.5;
+    MarkDock.on("viewport", () => {
+      ctx.restore();
+      console.log([sky.width, sky.height, ctx.globalAlpha, lake.globalAlpha].join());
+    });
+  `, { permissions, viewport, canvases: [{ ...canvases[0], auto: true, layer: "background" }, canvases[1]] });
+  assert.equal(execute().type, "complete");
+  const event = { name: "viewport", value: viewport, canvasSize: { width: 800, height: 400 } };
+  assert.ok(isEvent(event, permissions));
+  assert.equal(isEvent(event, ["events"]), false);
+  assert.equal(isEvent({ ...event, canvasSize: { width: 5000, height: 2 } }, permissions), false);
+  assert.deepEqual(execute({ ...event, canvasSize: { width: 960, height: 540 } }).logs, ["960,540,0.25,0.5"]);
+  assert.deepEqual(execute(event).logs, ["800,400,1,0.5"]);
 });
 
 test("画布和帧回调按权限开放，原生对象不会传给 QuickJS，状态和图层跨帧保留", t => {
@@ -145,6 +206,10 @@ test("只有 Worker 能返回匹配画布的 PNG 图层，拒绝重复图层、�
   const reply = (...layers) => ({ type: "complete", changes: [], logs: [], watch: [], layers });
   const layer = { index: 1, image };
   assert.ok(isReply(reply(layer), ["canvas"], { layers: canvases }));
+  const mixed = [canvases[0], { ...canvases[1], layer: "foreground" }];
+  assert.equal(isReply(reply(layer), ["canvas"], { layers: mixed }), false);
+  assert.equal(isRun({ ...run, config: { ...config, canvases: mixed } }), false);
+  assert.equal(isRun({ ...run, surfaces: [{}] }), false);
   assert.equal(isReply(reply(layer), ["canvas"], { commands: canvases }), false);
   assert.equal(isReply(reply(layer), [], { layers: canvases }), false);
   for (const result of [reply(layer, layer), reply({ index: 2, image }), reply({ index: 0, image: "https://example.org" }),
@@ -152,12 +217,34 @@ test("只有 Worker 能返回匹配画布的 PNG 图层，拒绝重复图层、�
     assert.equal(isReply(result, ["canvas"], { layers: canvases }), false);
 });
 
+test("原生图层不回读，只有局部图层编码 PNG，重设尺寸仍受总像素额度限制", async t => {
+  global.FileReaderSync = class { readAsDataURL() { return "data:image/png;base64,iVBORw0KGgo"; } };
+  t.after(() => { delete global.FileReaderSync; });
+  const direct = { ...canvases[0], layer: "background", auto: true };
+  const settings = [];
+  const surface = { ...direct, getContext: (_, options) => {
+    settings.push(options.willReadFrequently);
+    return { fillRect() {} };
+  } };
+  const local = { ...canvases[1], getContext: surface.getContext, convertToBlob: async () => new Blob() };
+  const painter = createPainter([surface, local], {}, [direct, canvases[1]]);
+  assert.deepEqual(settings, [false, true]);
+  const rect = [0, "fillRect", 0, 0, 5, 5];
+  assert.deepEqual(await painter.paint([rect]), []);
+  assert.deepEqual((await painter.paint([rect, [1, "fillRect", 0, 0, 5, 5]])).map(l => l.index), [1]);
+  painter.resize({ width: 640, height: 960 });
+  assert.equal(surface.width, 640);
+  assert.equal(local.width, 300);
+  assert.throws(() => painter.resize({ width: 2048, height: maxPixels / 2048 }), /budget/);
+  assert.equal(surface.width, 640);
+});
+
 test("绘制器在不同批次之间累计栈和路径开销，限制重复铺满画布", async t => {
   global.FileReaderSync = class { readAsDataURL() { return "data:image/png;base64,iVBORw0KGgo"; } };
   t.after(() => { delete global.FileReaderSync; });
   const surface = { width: 2048, height: 2048, convertToBlob: async () => new Blob(), getContext: () => ({ save() {}, moveTo() {}, fillRect() {} }) };
   for (const [command, limit] of [[[0, "save"], maxDepth], [[0, "moveTo", 1, 1], maxCommands], [[0, "fillRect", 0, 0, 2048, 2048], 8]]) {
-    const painter = createPainter([surface], {});
+    const painter = createPainter([surface], {}, [{ name: "test", width: 2048, height: 2048 }]);
     await painter.paint(Array(limit).fill(command));
     if (command[1] === "fillRect") await assert.rejects(painter.paint(Array(limit + 1).fill(command)));
     else await assert.rejects(painter.paint([command]));
