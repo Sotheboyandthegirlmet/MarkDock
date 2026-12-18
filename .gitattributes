@@ -2,3 +2,6 @@
 themes/pixel/**/*.html text eol=lf
 themes/pixel/**/*.css text eol=lf
 themes/pixel/**/*.json text eol=lf
+themes/linear/**/*.html text eol=lf
+themes/linear/**/*.css text eol=lf
+themes/linear/**/*.json text eol=lf

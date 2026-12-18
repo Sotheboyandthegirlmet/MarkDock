@@ -129,7 +129,9 @@ docker compose up -d --no-build --pull never
 
 v2 还支持[原生标签与本地媒体](docs/THEME.md#原生标签与本地媒体)，包括图片、静态 SVG、视频壁纸、手动播放的音频、折叠面板和进度条。普通文件的 ZIP 预算为 1 MiB，音视频可额外使用 8 MiB。自动播放的视频必须静音，并跟随系统的减少动态效果偏好。
 
-需要调整结构时，可在 ZIP 的 `components/` 目录按需添加[组件 HTML 模板](docs/THEME.md#组件-html-模板)。例如只添加 `dock.html` 就能重新排列导航按钮，其余组件继续使用默认结构。右键菜单可重新布置每项的图标和文字，操作内容和权限由系统决定。六种模板的完整示例见[像素背包](themes/pixel/components/)。
+通过[组件 HTML 模板](docs/THEME.md#组件-html-模板)可以安排搜索框、分类、书签、拖拽手柄、导航、菜单和提示。使用[系统布局插槽](docs/THEME.md#系统布局插槽)调整编辑、设置、登录、确认等弹窗内的字段分组与顺序。实际表单、权限和危险操作确认由 MarkDock 管理。
+
+[像素背包 ZIP](public/themes/pixel.zip) 演示空状态、搜索清空、菜单分组和弹窗布局。[Linear 双布局 ZIP](public/themes/linear.zip) 通过同一套主题 API 实现极简与经典侧栏布局，可切换网格和列表。两个示例都能从「外观设置 → 导入主题 ZIP」预览。
 
 主题可以用 `{{ time.seconds }}` 显示实时时钟，用 `[data-period="night"]` 切换夜间配色，或用 `var(--day-progress)` 计算太阳位置。时间取自访问者的浏览器。指针、视口和滚动进度也可直接用于 CSS。
 

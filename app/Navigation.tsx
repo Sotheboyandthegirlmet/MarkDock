@@ -44,6 +44,8 @@ import { activeIconWatches, maxIconPolls, mergeIcons, watchSavedIcon, type IconW
 import Dock from "./Dock";
 import { ContextMenu, contextMenuProps, type Menu, type MenuItem } from "./ContextMenu";
 import type { RenderComponent } from "./themes/ThemePage";
+import { arrange } from "./themes/HostLayout";
+import type { Layout } from "./themes/layouts";
 import ThemePage from "./themes/ThemePage";
 import { resolveTokens } from "./themes/tokens";
 import { readPreference, useTheme } from "./themes/useTheme";
@@ -131,7 +133,19 @@ function Favicon({ item }: { item: Bookmark }) {
   );
 }
 
-function SiteFields({ site }: { site: Site }) {
+const defaultBookmarkLayout: Layout = [
+  { kind: "slot", name: "header" },
+  { kind: "slot", name: "name" },
+  { kind: "slot", name: "url" },
+  { kind: "slot", name: "description" },
+  { kind: "row", children: [{ kind: "slot", name: "category" }, { kind: "slot", name: "access" }] },
+  { kind: "slot", name: "password" },
+  { kind: "slot", name: "actions" },
+];
+
+type FormLayout = { layout?: Layout; header: React.ReactNode; actions: React.ReactNode };
+
+function SiteFields({ site, layout, header, actions }: { site: Site } & FormLayout) {
   const [name, setName] = useState(site.name);
   const [preview, setPreview] = useState("");
   const [reset, setReset] = useState(false);
@@ -142,9 +156,12 @@ function SiteFields({ site }: { site: Site }) {
     },
     [preview],
   );
-  return (
-    <>
+  return arrange(layout, {
+    header,
+    hint: (
       <p className="siteHint">保存后，所有访客都能看到这些信息。</p>
+    ),
+    logo: (
       <div className="logoEditor">
         <img src={preview || (reset ? "/icon.svg" : site.logo)} width="56" height="56" alt="站点 Logo 预览" />
         <div>
@@ -179,10 +196,14 @@ function SiteFields({ site }: { site: Site }) {
         />
         {reset && <input type="hidden" name="resetLogo" value="1" />}
       </div>
+    ),
+    name: (
       <label>
         站点名称
         <input name="name" maxLength={32} required value={name} onChange={(e) => setName(e.target.value)} />
       </label>
+    ),
+    title: (
       <label>
         浏览器标题
         <input
@@ -193,6 +214,8 @@ function SiteFields({ site }: { site: Site }) {
         />
         <small>留空时自动跟随站点名称</small>
       </label>
+    ),
+    description: (
       <label>
         站点描述
         <input
@@ -202,19 +225,25 @@ function SiteFields({ site }: { site: Site }) {
           placeholder="可选，用于网页描述"
         />
       </label>
-    </>
-  );
+    ),
+    actions,
+  });
 }
 
-function PreviewBar({ children }: { children: React.ReactNode }) {
+function PreviewBar({ fields, layout, issue }: { fields: Record<string, React.ReactNode>; layout?: Layout; issue: string }) {
   const [bottom, setBottom] = useState(false);
   const label = bottom ? "将预览条移到顶部" : "将预览条移到底部";
   return (
     <div className="previewBar" data-bottom={bottom}>
-      <button className="icon" aria-label={label} title={label} onClick={() => setBottom(!bottom)}>
-        <ArrowUpDown size={15} />
-      </button>
-      {children}
+      {arrange(layout, {
+        move: (
+          <button className="icon" aria-label={label} title={label} onClick={() => setBottom(!bottom)}>
+            <ArrowUpDown size={15} />
+          </button>
+        ),
+        ...fields,
+      })}
+      {issue && <p role="alert">{issue}</p>}
     </div>
   );
 }
@@ -509,7 +538,71 @@ export default function Navigation({ initial }: { initial: Board }) {
   const editing = (type === "category" && cat) || (type === "bookmark" && book);
   const deleting = type === "deleteBookmark" || type === "deleteCategory";
   const inFrame = theme?.apiVersion === 2;
-  function menuItems(m: Menu): (MenuItem | null)[] {
+  const layout = type ? theme?.layouts[type] : undefined;
+  const header = type && (
+    <div className="dialogTitle">
+      <h2 id="modalTitle">
+        {editing
+          ? type === "bookmark"
+            ? "编辑书签"
+            : "编辑分类"
+          : type === "sort"
+            ? cat
+              ? cat.id === 0
+                ? "置顶排序"
+                : "书签排序"
+              : "分类排序"
+            : titles[type]}
+      </h2>
+      <button
+        className="icon"
+        type="button"
+        disabled={pending}
+        aria-label="关闭"
+        onClick={dismiss}
+      >
+        <X size={18} />
+      </button>
+    </div>
+  );
+  const footer = (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <div className="buttons">
+        {type === "bookmark" && book && (
+          <button
+            type="button"
+            className="danger"
+            disabled={pending}
+            onClick={() => open({ type: "deleteBookmark", book })}
+          >
+            <Trash2 size={15} />
+            删除
+          </button>
+        )}
+        <button type="button" disabled={pending} onClick={dismiss}>
+          取消
+        </button>
+        <button className={"primary" + (deleting ? " red" : "")} disabled={pending}>
+          {pending
+            ? "处理中…"
+            : deleting
+              ? "确认删除"
+              : type === "login"
+                ? "登录"
+                : type === "logout"
+                  ? "退出登录"
+                  : type === "unlock"
+                    ? modal?.edit
+                      ? "解锁并编辑"
+                      : "解锁并打开"
+                    : "保存"}
+        </button>
+      </div>
+    </>
+  );
+  const orderedGroups = new Map<number, Bookmark[]>();
+  function menuItems(m: Pick<Menu, "book" | "cat" | "kind">): (MenuItem | null)[] {
     const b = m.book,
       c = m.cat;
     const option = (
@@ -554,7 +647,8 @@ export default function Navigation({ initial }: { initial: Board }) {
     }
     if (m.kind === "add") return [addBook, newCategory];
     if (b && c) {
-      const ordered = groupItems(c);
+      const ordered = orderedGroups.get(c.id) ?? groupItems(c);
+      orderedGroups.set(c.id, ordered);
       const items: (MenuItem | null)[] = [
         option("open", <ExternalLink />, b.url ? "新标签页打开" : "输入密码打开", () =>
           b.url ? window.open(b.url, "_blank", "noopener,noreferrer") : open({ type: "unlock", book: b }),
@@ -645,6 +739,27 @@ export default function Navigation({ initial }: { initial: Board }) {
       case "toggle-dark":
         customize({ dark: !prefs.dark });
         break;
+      case "clear":
+        setQuery("");
+        search.current?.focus();
+        break;
+      case "sidebar":
+        setSidebar(!sidebar);
+        break;
+      case "site":
+        manage({ type: "site" });
+        break;
+      case "sort-default":
+      case "sort-name":
+      case "sort-latest":
+        setSort(name.slice(5));
+        break;
+      case "sort-categories":
+        manage({ type: "sort" });
+        break;
+      case "sort-pinned":
+        manage({ type: "sort", cat: pinned });
+        break;
       case "layout":
         customize({ layout: prefs.layout === "grid" ? "list" : "grid" });
         break;
@@ -668,7 +783,7 @@ export default function Navigation({ initial }: { initial: Board }) {
     }
   }
   const actions = {
-    run: runAction, filter, sort, admin, dark: prefs.dark, menu: menu?.kind,
+    run: runAction, filter, sort, admin, sidebar, layout: prefs.layout, dark: prefs.dark, menu: menu?.kind,
     sortLabel: sorts[sort as keyof typeof sorts],
   };
   const controls = (render?: RenderComponent) => (
@@ -730,6 +845,15 @@ export default function Navigation({ initial }: { initial: Board }) {
             site={site}
             frame={frame}
             groups={groups}
+            categories={categories}
+            bookmarks={bookmarks}
+            title={title}
+            matches={matches.length}
+            pending={pending || themes.busy}
+            choose={choose}
+            jump={jump}
+            symbol={(c) => c.id === 0 ? <Pin /> : <SymbolIcon symbol={c.symbol} />}
+            command={(name, cat, book) => menuItems({ cat, book }).find((item) => item?.action === name) ?? undefined}
             admin={admin}
             dark={prefs.dark}
             accent={prefs.accent}
@@ -752,14 +876,19 @@ export default function Navigation({ initial }: { initial: Board }) {
             }
           />
           {themes.preview ? (
-            <PreviewBar>
-              <strong className="truncate">{theme.name}</strong>
-              <button disabled={themes.busy} onClick={themes.cancel}>取消预览</button>
-              <button className="primary" disabled={themes.busy} onClick={() => themes.apply()}>
-                {themes.busy ? "正在保存…" : "应用主题"}
-              </button>
-              {themes.issue && <p role="alert">{themes.issue}</p>}
-            </PreviewBar>
+            <PreviewBar issue={themes.issue} layout={theme.layouts.preview} fields={{
+              name: (
+                <strong className="truncate">{theme.name}</strong>
+              ),
+              cancel: (
+                <button disabled={themes.busy} onClick={themes.cancel}>取消预览</button>
+              ),
+              apply: (
+                <button className="primary" disabled={themes.busy} onClick={() => themes.apply()}>
+                  {themes.busy ? "正在保存…" : "应用主题"}
+                </button>
+              ),
+            }} />
           ) : !theme.dock ? (
             <button
               className="themeExit"
@@ -771,9 +900,9 @@ export default function Navigation({ initial }: { initial: Board }) {
             </button>
           ) : null}
           {!modal && error && (
-            <p className="toast" role="alert">
-              {error}
-            </p>
+            <div className="toast" role="alert">
+              {arrange(theme.layouts.error, { message: <span>{error}</span> })}
+            </div>
           )}
         </>
       ) : (
@@ -990,184 +1119,196 @@ export default function Navigation({ initial }: { initial: Board }) {
       >
         {type && (
           <form onSubmit={submit} key={type}>
-            <div className="dialogTitle">
-              <h2 id="modalTitle">
-                {editing
-                  ? type === "bookmark"
-                    ? "编辑书签"
-                    : "编辑分类"
-                  : type === "sort"
-                    ? cat
-                      ? cat.id === 0
-                        ? "置顶排序"
-                        : "书签排序"
-                      : "分类排序"
-                    : titles[type]}
-              </h2>
-              <button
-                className="icon"
-                type="button"
-                disabled={pending}
-                aria-label="关闭"
-                onClick={dismiss}
-              >
-                <X size={18} />
-              </button>
-            </div>
             {type === "settings" ? (
-              <>
-                {admin && (
-                  <button type="button" className="siteEntry" onClick={() => open({ type: "site" })}>
-                    <img src={site.logo} width="32" height="32" alt="" />
-                    <span>
-                      站点设置<small className="truncate">{site.name}</small>
-                    </span>
-                    <ChevronRight size={16} />
-                  </button>
-                )}
-                <div className="themeHeading">
-                  主题模板
-                  <a download href={themes.pixel}>
-                    下载像素主题示例
-                  </a>
-                </div>
-                <div className="themeChoices">
-                  <button
-                    type="button"
-                    disabled={themes.busy}
-                    aria-pressed={!theme}
-                    onClick={() => themes.apply(true)}
-                  >
-                    <span className="linearSample" />
-                    Linear
-                  </button>
-                  <button
-                    type="button"
-                    disabled={themes.busy}
-                    aria-pressed={theme?.name === "像素背包"}
-                    onClick={() => themes.inspect("pixel", () => open(null))}
-                  >
-                    <span className="pixelSample" />
-                    像素背包
-                  </button>
-                </div>
-                <div className="themeFiles">
-                  {themes.saved && (
-                    <button
-                      type="button"
-                      className="truncate"
-                      disabled={themes.busy}
-                      onClick={() => themes.inspect("saved", () => open(null))}
-                    >
-                      {themes.saved}
-                    </button>
-                  )}
-                  <label>
-                    {themes.busy ? "正在读取…" : "导入主题 ZIP"}
-                    <input
-                      aria-label="导入主题 ZIP"
-                      type="file"
-                      accept=".zip"
-                      disabled={themes.busy}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = "";
-                        if (file) void themes.inspect(file, () => open(null));
-                      }}
-                    />
-                  </label>
-                </div>
-                {themes.issue && <p role="alert">{themes.issue}</p>}
-                {theme ? (
-                  <p>当前主题「{theme.name}」自行控制页面布局。切换到 Linear 可恢复系统布局。</p>
-                ) : (
+              arrange(layout, {
+                header,
+                site: (
                   <>
-                    <label>页面布局</label>
-                    <div className="switch wide" role="group" aria-label="页面布局">
+                    {admin && (
+                      <button type="button" className="siteEntry" onClick={() => open({ type: "site" })}>
+                        <img src={site.logo} width="32" height="32" alt="" />
+                        <span>
+                          站点设置<small className="truncate">{site.name}</small>
+                        </span>
+                        <ChevronRight size={16} />
+                      </button>
+                    )}
+                  </>
+                ),
+                themes: (
+                  <>
+                    <div className="themeHeading">
+                      主题模板
+                      <a download href={themes.pixel}>
+                        下载像素主题示例
+                      </a>
+                    </div>
+                    <div className="themeChoices">
                       <button
                         type="button"
-                        aria-pressed={!prefs.classic}
-                        onClick={() => {
-                          setSidebar(false);
-                          customize({ classic: false });
-                        }}
+                        disabled={themes.busy}
+                        aria-pressed={!theme}
+                        onClick={() => themes.apply(true)}
                       >
-                        <PanelTop size={16} />
-                        极简 · 无侧栏
+                        <span className="linearSample" />
+                        Linear
                       </button>
                       <button
                         type="button"
-                        aria-pressed={prefs.classic}
-                        onClick={() => {
-                          setSidebar(false);
-                          customize({ classic: true });
-                        }}
+                        disabled={themes.busy}
+                        aria-pressed={theme?.name === "像素背包"}
+                        onClick={() => themes.inspect("pixel", () => open(null))}
                       >
-                        <PanelLeft size={16} />
-                        经典 · 侧栏
+                        <span className="pixelSample" />
+                        像素背包
                       </button>
                     </div>
-                    <label>书签展示</label>
-                    <div className="switch wide">{views()}</div>
                   </>
-                )}
-                <label>
-                  主题色
-                  {(theme?.tokens?.accent || (prefs.dark && theme?.tokens?.dark?.accent)) && (
-                    <small>当前主题为系统控件指定了强调色。下方选择仍会保存。</small>
-                  )}
-                </label>
-                <div className="swatches">
-                  {accents.map((color, i) => (
-                    <button
-                      key={color}
-                      type="button"
-                      aria-label={["紫色", "蓝色", "青色", "玫红", "橙色"][i]}
-                      aria-pressed={prefs.accent === color}
-                      style={{ backgroundColor: color }}
-                      onClick={() => customize({ accent: color })}
-                    >
-                      {prefs.accent === color && <Check size={17} />}
-                    </button>
-                  ))}
-                </div>
-                <label className="toggle">
-                  显示书签描述
-                  <input
-                    type="checkbox"
-                    checked={prefs.descriptions}
-                    onChange={(e) => customize({ descriptions: e.target.checked })}
-                  />
-                </label>
-                <label className="toggle">
-                  深色模式
-                  <input
-                    type="checkbox"
-                    checked={prefs.dark}
-                    onChange={(e) => customize({ dark: e.target.checked })}
-                  />
-                </label>
-              </>
-            ) : type === "copy" ? (
-              <label>
-                请选择并复制网址
-                <input readOnly value={book?.url ?? ""} onFocus={(e) => e.target.select()} />
-              </label>
-            ) : (
-              <>
-                {type === "site" && <SiteFields site={site} />}
-                {type === "category" && (
+                ),
+                files: (
+                  <>
+                    <div className="themeFiles">
+                      {themes.saved && (
+                        <button
+                          type="button"
+                          className="truncate"
+                          disabled={themes.busy}
+                          onClick={() => themes.inspect("saved", () => open(null))}
+                        >
+                          {themes.saved}
+                        </button>
+                      )}
+                      <label>
+                        {themes.busy ? "正在读取…" : "导入主题 ZIP"}
+                        <input
+                          aria-label="导入主题 ZIP"
+                          type="file"
+                          accept=".zip"
+                          disabled={themes.busy}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (file) void themes.inspect(file, () => open(null));
+                          }}
+                        />
+                      </label>
+                    </div>
+                    {themes.issue && <p role="alert">{themes.issue}</p>}
+                  </>
+                ),
+                display: (
+                  <>
+                    {theme ? (
+                      <p>当前主题「{theme.name}」自行控制页面布局。切换到 Linear 可恢复系统布局。</p>
+                    ) : (
+                      <>
+                        <label>页面布局</label>
+                        <div className="switch wide" role="group" aria-label="页面布局">
+                          <button
+                            type="button"
+                            aria-pressed={!prefs.classic}
+                            onClick={() => {
+                              setSidebar(false);
+                              customize({ classic: false });
+                            }}
+                          >
+                            <PanelTop size={16} />
+                            极简 · 无侧栏
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={prefs.classic}
+                            onClick={() => {
+                              setSidebar(false);
+                              customize({ classic: true });
+                            }}
+                          >
+                            <PanelLeft size={16} />
+                            经典 · 侧栏
+                          </button>
+                        </div>
+                        <label>书签展示</label>
+                        <div className="switch wide">{views()}</div>
+                      </>
+                    )}
+                  </>
+                ),
+                colors: (
                   <>
                     <label>
-                      分类名称
-                      <input
-                        name="name"
-                        required
-                        maxLength={32}
-                        defaultValue={cat?.name}
-                        placeholder="输入分类名称"
-                      />
+                      主题色
+                      {(theme?.tokens?.accent || (prefs.dark && theme?.tokens?.dark?.accent)) && (
+                        <small>当前主题为系统控件指定了强调色。下方选择仍会保存。</small>
+                      )}
                     </label>
+                    <div className="swatches">
+                      {accents.map((color, i) => (
+                        <button
+                          key={color}
+                          type="button"
+                          aria-label={["紫色", "蓝色", "青色", "玫红", "橙色"][i]}
+                          aria-pressed={prefs.accent === color}
+                          style={{ backgroundColor: color }}
+                          onClick={() => customize({ accent: color })}
+                        >
+                          {prefs.accent === color && <Check size={17} />}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ),
+                descriptions: (
+                  <label className="toggle">
+                    显示书签描述
+                    <input
+                      type="checkbox"
+                      checked={prefs.descriptions}
+                      onChange={(e) => customize({ descriptions: e.target.checked })}
+                    />
+                  </label>
+                ),
+                dark: (
+                  <label className="toggle">
+                    深色模式
+                    <input
+                      type="checkbox"
+                      checked={prefs.dark}
+                      onChange={(e) => customize({ dark: e.target.checked })}
+                    />
+                  </label>
+                ),
+              })
+            ) : type === "copy" ? (
+              arrange(layout, {
+                header,
+                url: (
+                  <label>
+                    请选择并复制网址
+                    <input readOnly value={book?.url ?? ""} onFocus={(e) => e.target.select()} />
+                  </label>
+                ),
+              })
+            ) : type === "site" ? (
+              <SiteFields site={site} layout={layout} header={header} actions={footer} />
+            ) : type === "sort" ? (
+              <SortList items={cat ? groupItems(cat) : categories} layout={layout} fields={{ header, actions: footer }} />
+            ) : type === "category" ? (
+              arrange(layout, {
+                header,
+                name: (
+                  <label>
+                    分类名称
+                    <input
+                      name="name"
+                      required
+                      maxLength={32}
+                      defaultValue={cat?.name}
+                      placeholder="输入分类名称"
+                    />
+                  </label>
+                ),
+                symbol: (
+                  <>
                     <label>分类图标</label>
                     <div className="symbols">
                       {symbols.map((s) => (
@@ -1184,65 +1325,78 @@ export default function Navigation({ initial }: { initial: Board }) {
                       ))}
                     </div>
                   </>
-                )}
-                {type === "bookmark" && (
+                ),
+                actions: footer,
+              })
+            ) : type === "bookmark" ? (
+              arrange(layout ?? defaultBookmarkLayout, {
+                header,
+                name: (
+                  <label>
+                    链接名称
+                    <input
+                      name="name"
+                      required
+                      maxLength={64}
+                      defaultValue={book?.name}
+                      placeholder="书签名称"
+                    />
+                  </label>
+                ),
+                url: (
+                  <label>
+                    网址
+                    <input
+                      name="url"
+                      type="url"
+                      required
+                      maxLength={2048}
+                      defaultValue={book?.url ?? ""}
+                      placeholder="https://"
+                    />
+                  </label>
+                ),
+                description: (
+                  <label>
+                    描述
+                    <input
+                      name="description"
+                      maxLength={256}
+                      defaultValue={book?.description}
+                      placeholder="可选"
+                    />
+                  </label>
+                ),
+                category: (
+                  <label>
+                    分类
+                    <select name="category" defaultValue={book?.category ?? cat?.id}>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ),
+                access: (
+                  <label>
+                    访问权限
+                    <select
+                      name="access"
+                      value={visibility}
+                      onChange={(e) => setVisibility(e.target.value)}
+                    >
+                      {Object.entries(access).map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ),
+                password: (
                   <>
-                    <label>
-                      链接名称
-                      <input
-                        name="name"
-                        required
-                        maxLength={64}
-                        defaultValue={book?.name}
-                        placeholder="书签名称"
-                      />
-                    </label>
-                    <label>
-                      网址
-                      <input
-                        name="url"
-                        type="url"
-                        required
-                        maxLength={2048}
-                        defaultValue={book?.url ?? ""}
-                        placeholder="https://"
-                      />
-                    </label>
-                    <label>
-                      描述
-                      <input
-                        name="description"
-                        maxLength={256}
-                        defaultValue={book?.description}
-                        placeholder="可选"
-                      />
-                    </label>
-                    <div className="fields">
-                      <label>
-                        分类
-                        <select name="category" defaultValue={book?.category ?? cat?.id}>
-                          {categories.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        访问权限
-                        <select
-                          name="access"
-                          value={visibility}
-                          onChange={(e) => setVisibility(e.target.value)}
-                        >
-                          {Object.entries(access).map(([key, label]) => (
-                            <option key={key} value={key}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
                     {visibility === "password" && (
                       <label>
                         书签密码
@@ -1258,62 +1412,40 @@ export default function Navigation({ initial }: { initial: Board }) {
                       </label>
                     )}
                   </>
-                )}
-                {type === "sort" && <SortList items={cat ? groupItems(cat) : categories} />}
-                {type === "logout" && <p>退出后将隐藏私有书签，返回访客模式。</p>}
-                {(type === "login" || type === "unlock") && (
-                  <>
-                    <p>
-                      {type === "login"
-                        ? "登录后即可在首页管理分类和书签。"
-                        : "请输入「" + book?.name + "」的访问密码。"}
-                    </p>
-                    <label>
-                      {type === "login" ? "管理员密码" : "书签密码"}
-                      <input
-                        name="password"
-                        type="password"
-                        required
-                        maxLength={256}
-                        autoComplete={type === "login" ? "current-password" : "off"}
-                      />
-                    </label>
-                  </>
-                )}
-                {deleting && <p>确定删除「{cat?.name ?? book?.name}」？此操作无法撤销。</p>}
-                {error && <p role="alert">{error}</p>}
-                <div className="buttons">
-                  {type === "bookmark" && book && (
-                    <button
-                      type="button"
-                      className="danger"
-                      disabled={pending}
-                      onClick={() => open({ type: "deleteBookmark", book })}
-                    >
-                      <Trash2 size={15} />
-                      删除
-                    </button>
-                  )}
-                  <button type="button" disabled={pending} onClick={dismiss}>
-                    取消
-                  </button>
-                  <button className={"primary" + (deleting ? " red" : "")} disabled={pending}>
-                    {pending
-                      ? "处理中…"
-                      : deleting
-                        ? "确认删除"
-                        : type === "login"
-                          ? "登录"
-                          : type === "logout"
-                            ? "退出登录"
-                            : type === "unlock"
-                              ? modal?.edit
-                                ? "解锁并编辑"
-                                : "解锁并打开"
-                              : "保存"}
-                  </button>
-                </div>
-              </>
+                ),
+                actions: footer,
+              })
+            ) : type === "login" || type === "unlock" ? (
+              arrange(layout, {
+                header,
+                hint: (
+                  <p>
+                    {type === "login"
+                      ? "登录后即可在首页管理分类和书签。"
+                      : "请输入「" + book?.name + "」的访问密码。"}
+                  </p>
+                ),
+                password: (
+                  <label>
+                    {type === "login" ? "管理员密码" : "书签密码"}
+                    <input
+                      name="password"
+                      type="password"
+                      required
+                      maxLength={256}
+                      autoComplete={type === "login" ? "current-password" : "off"}
+                    />
+                  </label>
+                ),
+                actions: footer,
+              })
+            ) : (
+              arrange(layout, {
+                header,
+                hint: type === "logout" ? <p>退出后将隐藏私有书签，返回访客模式。</p> :
+                  <p>确定删除「{cat?.name ?? book?.name}」？此操作无法撤销。</p>,
+                actions: footer,
+              })
             )}
           </form>
         )}

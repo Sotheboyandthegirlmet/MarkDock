@@ -65,7 +65,7 @@ export function nativeProps(el: Element, legacyTag: boolean, assets: Assets, ids
     if (name === "class" || (name === "xmlns" && svg)) continue;
     if (name === "id") {
       requireValid(/^[a-zA-Z][\w-]{0,63}$/.test(value) && !/^(group-|ls-)/.test(value) &&
-        !ids.has(value) && !el.closest("ls-groups,ls-menu-items"), "id 重复、保留或用于循环：" + value);
+        !ids.has(value) && !el.closest("ls-groups,ls-menu-items,ls-categories"), "id 重复、保留或用于循环：" + value);
       ids.add(value);
       props.id = value;
     } else if (svg) {
@@ -93,7 +93,7 @@ export function nativeProps(el: Element, legacyTag: boolean, assets: Assets, ids
   if (["img", "audio", "video"].includes(tag)) requireValid(props.src, tag + " 需要包内 src");
   if (tag === "img") props.alt ??= "";
   if (tag === "audio" || tag === "video") {
-    requireValid(!el.children.length && !el.closest("ls-groups,ls-menu-items,ls-action,summary"), "音视频不能嵌套元素或放入循环、按钮");
+    requireValid(!el.children.length && !el.closest("ls-groups,ls-menu-items,ls-categories,ls-action,summary"), "音视频不能嵌套元素或放入循环、按钮");
     requireValid(tag !== "audio" || props.controls, "audio 需要 controls");
     requireValid(!props.autoPlay || props.muted, "自动播放的视频必须静音");
     if (tag === "video") props.playsInline = true;

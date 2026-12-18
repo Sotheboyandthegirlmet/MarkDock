@@ -52,9 +52,11 @@ export function ContextMenu({
   const title = menu.kind === "categories" ? "分类快速跳转" : menu.book?.name ?? menu.cat?.name;
   const label = title ?? (menu.kind === "sort" ? "排序" : menu.kind === "add" ? "新建" : "快捷操作");
 
-  // The system owns the button, accessible name and handler. Templates supply only its contents.
-  function rows(content?: (item: MenuItem) => ReactNode, className = "") {
-    return items.map((item, i) => {
+  // Named loops claim existing actions only. The default loop retains all others.
+  function rows(content?: (item: MenuItem) => ReactNode, className = "", names?: string[], reserved?: Set<string>) {
+    const group = names ? names.flatMap((name) => items.filter((item) => item?.action === name)) :
+      reserved?.size ? items.filter((item) => item && !reserved.has(item.action)) : items;
+    return group.map((item, i) => {
       if (!item) return <hr key={i} className="ls-menu-divider" />;
       const icon = <span className="ls-menu-icon">{item.icon}</span>;
       return (

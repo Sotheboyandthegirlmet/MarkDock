@@ -1517,3 +1517,25 @@ p[role="alert"],
   [data-chrome="pixel"] .dock > span { display: none }
   [data-chrome="pixel"] .previewBar { font-size: 12px; padding: 4px 6px; gap: 5px }
 }
+
+/* Host layout templates only arrange real controls and cannot hide them. */
+.md-row, .md-stack, .md-panel {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.md-row { flex-direction: row; flex-wrap: wrap; gap: 12px }
+.md-row > * { flex: 1 1 128px; min-width: 0 }
+.md-row > :is(.dialogTitle, .buttons, .symbols, .sortRows, p[role="alert"]) { flex-basis: 100% }
+.md-panel {
+  padding: min(12px, 3vw);
+  border: 1px solid var(--line);
+  border-radius: var(--md-control-radius, 8px);
+  background: var(--side);
+}
+.md-rule { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line) }
+:is(.md-row,.md-stack,.md-panel):empty { display: none }
+.previewBar :is(.md-panel, .md-row, .md-stack) { max-width: 100% }
+.previewBar .md-row > * { flex: 0 1 auto }

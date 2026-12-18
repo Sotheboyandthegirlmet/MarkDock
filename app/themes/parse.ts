@@ -1,10 +1,11 @@
 import { unzipSync } from "fflate";
 import { compile } from "tailwindcss";
-import { componentNames, parseTemplate, type CompiledTheme } from "./template.ts";
+import { componentNames, componentPath, parseTemplate, type CompiledTheme } from "./template.ts";
 import { assetPath, assetType, maxMedia, maxPackage, maxZip, requireValid, type Assets } from "./assets.ts";
 import { svgImage } from "./svg.ts";
 import { parseTokens } from "./tokens.ts";
 import { compileSystem } from "./system.ts";
+import { layoutNames, layoutPath } from "./layouts.ts";
 export { maxZip };
 
 export function encode(bytes: Uint8Array) {
@@ -21,7 +22,7 @@ export function unpack(bytes: Uint8Array) {
   let mediaCompressed = 0;
   const files = unzipSync(bytes, {
     filter({ name, originalSize, size }) {
-      requireValid(!seen.has(name) && seen.size < 40, "文件重名或超过 40 个文件");
+      requireValid(!seen.has(name) && seen.size < 72, "文件重名或超过 72 个文件");
       seen.add(name);
       const mime = assetType(name);
       if (mime && /^(video|audio)\//.test(mime)) {
@@ -32,10 +33,11 @@ export function unpack(bytes: Uint8Array) {
         total += Math.max(originalSize, size);
         requireValid(total <= 3 * maxZip, "普通文件解压后不能超过 3 MiB");
       }
-      if (name === "assets/" || name === "components/") return false;
+      if (["assets/", "components/", "dialogs/", "states/"].includes(name)) return false;
       requireValid(
         mime || /^(theme\.json|index\.html|style\.css|preview\.webp)$/.test(name) ||
-          componentNames.some((key) => name === "components/" + key + ".html"),
+          componentNames.some((key) => name === componentPath(key)) ||
+          layoutNames.some((key) => name === layoutPath(key)),
         "不支持的文件：" + name.slice(0, 80),
       );
       if ((!mime && name !== "preview.webp") || mime === "image/svg+xml")
@@ -71,10 +73,16 @@ export function unpack(bytes: Uint8Array) {
     if (/^(audio|video)\//.test(mime)) assets[name] = file;
   }
   for (const key of componentNames) {
-    const file = "components/" + key + ".html";
+    const file = componentPath(key);
     if (!files[file]) continue;
     requireValid(meta.apiVersion === 2, "组件模板需要 apiVersion 2");
     sources[key] = read(file);
+  }
+  for (const name of layoutNames) {
+    const file = layoutPath(name);
+    if (!files[file]) continue;
+    requireValid(meta.apiVersion === 2, "系统布局需要 apiVersion 2");
+    sources[file] = read(file);
   }
   const css = read("style.css");
   requireValid(

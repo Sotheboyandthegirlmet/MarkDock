@@ -313,3 +313,21 @@ article:is(:hover, :focus-within, .dragging) .slot {
 [data-danger="true"] .flag { color:var(--ls-danger) }
 .reward { display:flex; align-items:center; gap:8px }
 .reward svg { width:18px; height:14px; color:var(--gold) }
+
+.finder:has(.clear) kbd, .search::-webkit-search-cancel-button { display:none }
+.clear { position:absolute; inset:6px 10px 6px auto; color:var(--gold); padding:0 8px }
+.fold { color:#cac5e3; font-size:12px }
+.ls-empty, .empty-slot { display:flex; align-items:center; justify-content:center; gap:12px }
+.ls-empty { flex-direction:column; padding:32px; overflow-wrap:anywhere }
+.ls-empty img { width:36px; height:36px; object-fit:contain }
+.ls-empty button, .empty-slot {
+  background:#363452; border:2px solid var(--edge); padding:7px 16px;
+  color:var(--gold); box-shadow:0 3px var(--ink); font-weight:bold;
+}
+.empty-slot { border-style:dashed; min-height:68px }
+.empty-slot svg { width:18px }
+.ls-empty button:hover, .empty-slot:hover { color:var(--ink); background:var(--gold) }
+.ls-loading {
+  position:fixed; left:50%; top:20px; transform:translateX(-50%); z-index:34;
+  padding:8px 16px; background:var(--panel); color:var(--gold); box-shadow:var(--frame); pointer-events:none;
+}

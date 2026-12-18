@@ -1,0 +1,29 @@
+<aside>
+  <header class="brand">
+    <ls-logo></ls-logo>
+    <span class="truncate">{{ site.name }}</span>
+    <ls-action name="sidebar"><ls-icon></ls-icon></ls-action>
+  </header>
+  <nav>
+    <ls-action name="all"><ls-icon></ls-icon>全部书签<small>{{ total.bookmarks }}</small></ls-action>
+    <ls-action name="starred"><ls-icon></ls-icon>星标书签<small>{{ total.starred }}</small></ls-action>
+    <h2>分类目录</h2>
+    <ls-categories>
+      <ls-filter><ls-symbol></ls-symbol><span class="truncate">{{ name }}</span><small>{{ count }}</small></ls-filter>
+    </ls-categories>
+  </nav>
+</aside>
+<main>
+  <header class="heading">
+    <ls-action name="sidebar" class="show-side"><ls-icon></ls-icon></ls-action>
+    <ls-logo class="logo"></ls-logo>
+    <h1 class="truncate"><ls-if name="all">{{ site.name }}</ls-if><ls-if name="filter-starred">{{ page.title }}</ls-if><ls-if name="filter-category">{{ page.title }}</ls-if></h1>
+    <span class="total">{{ page.count }}</span>
+    <ls-search></ls-search>
+  </header>
+  <ls-groups>
+    <ls-category></ls-category>
+    <div class="cards"><ls-bookmark></ls-bookmark></div>
+  </ls-groups>
+  <ls-dock></ls-dock>
+</main>

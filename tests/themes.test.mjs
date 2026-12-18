@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import { relative, join } from "node:path";
 import { createRequire } from "node:module";
 import { zipSync, unzipSync, strToU8 } from "fflate";
 import { JSDOM } from "jsdom";
@@ -15,7 +16,7 @@ const example = readFileSync("public/themes/pixel.zip");
 const files = unzipSync(example);
 const html = new TextDecoder().decode(files["index.html"]);
 const legacyHtml = '<ls-search></ls-search><ls-groups><ls-category></ls-category><ls-bookmark>{{ name }}</ls-bookmark></ls-groups><ls-dock></ls-dock>';
-const basic = Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith("components/")));
+const basic = Object.fromEntries(Object.entries(files).filter(([path]) => !/^(components|dialogs|states)\//.test(path)));
 const pack = (updates) => zipSync({ ...basic, ...updates });
 const template = (content) => pack({ "index.html": strToU8(content) });
 
@@ -76,14 +77,17 @@ test("启动超时解除遮挡，正常挂载后不会误触发超时", () => {
 });
 
 test("像素主题示例与源码一致，支持本地 Tailwind 和可选系统导航", async () => {
-  const assets = readdirSync("themes/pixel/assets").map((file) => "assets/" + file);
-  const components = readdirSync("themes/pixel/components").map((file) => "components/" + file);
-  for (const name of ["theme.json", "index.html", "style.css", ...assets, ...components])
+  const paths = readdirSync("themes/pixel", { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative("themes/pixel", join(entry.parentPath, entry.name)).replaceAll("\\", "/")).sort();
+  assert.deepEqual(Object.keys(files).sort(), paths);
+  for (const name of paths)
     assert.deepEqual(Buffer.from(files[name]), readFileSync("themes/pixel/" + name));
   const theme = await parseTheme(example);
   assert.equal(theme.dock, true);
   assert.equal(theme.apiVersion, 2);
-  assert.equal(Object.keys(theme.components).length, 6);
+  assert.equal(Object.keys(theme.components).length, 14);
+  assert.ok(theme.layouts.bookmark && theme.layouts.settings && theme.layouts.preview);
   assert.equal(theme.components.dock.querySelectorAll("ls-action").length, 9);
   assert.equal(theme.pixelChrome, false);
   assert.match(theme.css, /\.ls-dock-icon/);
@@ -255,4 +259,61 @@ test("拒绝无效资源引用、保留 id、属性越界和影响系统操作�
   await assert.rejects(parseTheme(pack({
     "components/toast.html": strToU8('<svg><title>{{ toast.message }}</title></svg>'),
   })), /toast\.message/);
+});
+
+test("系统布局从包内插槽重建，必需字段不会重复或丢失", async () => {
+  const layout = '<ls-panel><ls-slot name="description"></ls-slot></ls-panel>';
+  const theme = await parseTheme(pack({ "dialogs/bookmark.html": strToU8(layout) }));
+  assert.deepEqual(theme.layouts.bookmark.map((part) => part.name ?? part.kind),
+    ["header", "panel", "name", "url", "category", "access", "password", "actions"]);
+  for (const source of [layout + layout, '<ls-slot name="admin"></ls-slot>', '<ls-row style="display:none">' + layout + "</ls-row>",
+    '<ls-slot name="name">保存</ls-slot>', '<input name="password">', '<script></script>', "伪造提示",
+    '<ls-slot name="actions"></ls-slot>' + layout, '<ls-stack>'.repeat(8) + layout + '</ls-stack>'.repeat(8)])
+    await assert.rejects(parseTheme(pack({ "dialogs/bookmark.html": strToU8(source) })), /dialogs\/bookmark/);
+  await assert.rejects(parseTheme(pack({ "states/preview.html": strToU8('<ls-slot name="apply"></ls-slot>') })), /取消/);
+  await assert.rejects(parseTheme(pack({ "dialogs/login.html": strToU8(layout),
+    "theme.json": strToU8('{"apiVersion":1,"name":"旧版"}') })), /apiVersion 2/);
+});
+
+test("新模板必须包含必要控件，菜单命名循环不能吞掉其他操作", async () => {
+  const menu = '<ls-menu-items name="open">{{ item.label }}</ls-menu-items>';
+  for (const [file, source] of [
+    ["search", "<ls-clear></ls-clear>"],
+    ["search", '<ls-if name="admin"><ls-input></ls-input></ls-if>'],
+    ["category", "<ls-toggle><ls-more></ls-more></ls-toggle>"],
+    ["bookmark", "<ls-open></ls-open><ls-more></ls-more>"],
+    ["bookmark", "<ls-open></ls-open><ls-more></ls-more><ls-grip></ls-grip><ls-grip></ls-grip>"],
+    ["context-menu", menu],
+    ["context-menu", menu + menu + "<ls-menu-items>{{ item.label }}</ls-menu-items>"],
+  ]) await assert.rejects(parseTheme(pack({ ["components/" + file + ".html"]: strToU8(source) })), /components/);
+  for (const bad of [
+    "<ls-filter></ls-filter>", '<ls-action name="layout"><ls-action name="all"></ls-action></ls-action>',
+    '<ls-command name="edit"></ls-command>', '<ls-categories><ls-categories></ls-categories></ls-categories>',
+    '<ls-categories><ls-command name="delete">其他文字</ls-command></ls-categories>',
+  ]) await assert.rejects(parseTheme(template(html + bad)));
+});
+
+test("双布局示例 ZIP 与目录内容一致", async () => {
+  const bytes = readFileSync("public/themes/linear.zip");
+  const theme = await parseTheme(bytes);
+  assert.ok(theme.root.querySelector("ls-categories ls-filter"));
+  for (const [name, data] of Object.entries(unzipSync(bytes)))
+    assert.deepEqual(Buffer.from(data), readFileSync("themes/linear/" + name));
+});
+
+test("文档示例可以与最小首页组合并通过缓存复验", async () => {
+  const docs = readFileSync("docs/THEME.md", "utf8");
+  const snippets = (section) => Array.from(docs.split("## " + section)[1].split("\n## ")[0]
+    .matchAll(/```html\s+([\s\S]*?)```/g), (match) => match[1]);
+  const [card, sidebar] = snippets("重排首页与状态");
+  const [form] = snippets("系统布局插槽");
+  const [home] = snippets("最小主题");
+  const theme = await parseTheme(pack({
+    "index.html": strToU8(sidebar + home),
+    "components/bookmark.html": strToU8(card),
+    "dialogs/bookmark.html": strToU8(form),
+  }));
+  const { restoreTheme } = await import("../app/themes/template.ts");
+  assert.deepEqual(restoreTheme(theme).layouts, theme.layouts);
+  assert.throws(() => restoreTheme({ ...theme, sources: { "dialogs/login.html": "<input>" } }), /login.html/);
 });
