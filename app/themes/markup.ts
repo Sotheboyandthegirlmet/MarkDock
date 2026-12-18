@@ -31,12 +31,20 @@ const enums: Record<string, string[]> = {
 // React receives a fresh set of checked props, never HTML or the template's attribute map.
 export type NativeProps = Record<string, string | boolean | number | Record<string, string>>;
 
+const inlineProperties = new Set((
+  "color background-color opacity width height aspect-ratio object-fit object-position " +
+  "min-width max-width min-height max-height margin padding gap border border-radius " +
+  "font-size font-weight line-height letter-spacing text-align text-shadow box-shadow " +
+  "grid-column grid-row flex align-self justify-self animation-delay animation-duration transition-duration"
+).split(" "));
+
 function inlineStyle(text: string) {
   const style: Record<string, string> = {};
   for (const part of text.split(";")) {
     if (!part.trim()) continue;
-    const match = /^\s*(--[a-zA-Z][\w-]*|color|background-color|opacity|width|height|aspect-ratio|object-fit)\s*:\s*([#\w.%+ /-]+)\s*$/.exec(part);
+    const match = /^\s*(--[a-zA-Z][\w-]*|[a-z-]+)\s*:\s*([#\w.%+ /-]+)\s*$/.exec(part);
     requireValid(match && !match[2].includes("/*"), "行内样式仅支持简单值，请将复杂样式写入 style.css");
+    requireValid(match[1].startsWith("--") || inlineProperties.has(match[1]), "不支持的行内样式：" + match[1]);
     const key = match[1].startsWith("--") ? match[1] : camelCase(match[1]);
     style[key] = match[2].trim();
   }

@@ -1328,6 +1328,62 @@ p[role="alert"],
 .app[data-tokens] .themeExit:not(:disabled):hover { background: var(--hover) }
 .app[data-tokens] dialog .sortRow:is(:hover, [aria-pressed="true"]) { background: var(--tint) }
 
+/* The host owns layout, protected text, focus and motion limits. */
+#md-system dialog {
+  --md-veil: color-mix(in srgb, var(--md-surface) 92%, transparent);
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#md-system :where(dialog input, dialog select, dialog button, dialog .themeFiles label) {
+  font-family: inherit;
+  min-width: 0;
+  transition-property: background-color, color, border-color, box-shadow;
+}
+#md-system :is(dialog, .previewBar) button:disabled { opacity: .72 }
+#md-system dialog :is(.buttons, .logoActions, .themeHeading, .themeFiles) { flex-wrap: wrap }
+#md-system dialog :is(.buttons, .themeFiles, .themeChoices) button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+#md-system dialog :is(.dialogTitle, .logoEditor) > * { min-width: 0 }
+#md-system dialog .dialogTitle button { width: auto; min-width: 32px; min-height: 32px }
+#md-system dialog .fields { flex-wrap: wrap }
+#md-system dialog .fields label { flex-basis: 140px }
+#md-system :is(.previewBar, .toast) { flex-wrap: wrap; overflow-wrap: anywhere }
+#md-system .previewBar { justify-content: flex-end }
+#md-system .previewBar button { min-height: 32px; max-width: 100%; white-space: normal }
+#md-system .toast { --md-rest: translateX(-50%) }
+#md-system :is(dialog[open], .toast, .themeExit, .previewBar) {
+  animation: var(--md-enter, none) var(--md-duration, 160ms) var(--md-easing, ease-out) both;
+}
+@keyframes md-enter {
+  from { opacity: 0; transform: var(--md-rest, translateX(0)) var(--md-from) }
+}
+/* A theme font must never change the meaning of an action or a credential prompt. */
+#md-system :is(dialog[data-protected], .previewBar, [role="alert"], .buttons, .themeChoices, .themeFiles),
+#md-system :is(dialog[data-protected], .previewBar, .buttons, .themeChoices, .themeFiles) *,
+#md-system dialog :is(input[type="password"], label:has(input[type="password"]), select) {
+  font-family: system-ui, sans-serif !important;
+}
+#md-system dialog[data-protected] :is(h2, p, label),
+#md-system dialog [role="alert"] {
+  background-color: var(--md-surface);
+}
+#md-system dialog :is(input,select):focus-visible,
+#md-system :is(dialog, .previewBar) button:focus-visible,
+#md-system .themeExit:focus-visible {
+  outline: 3px solid var(--md-active);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #md-system :is(dialog, .toast, .themeExit, .previewBar),
+  #md-system :is(dialog, .previewBar) * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 /* Legacy v1 chrome preset. */
 .app[data-chrome="pixel"] :is(.dock, .context, .previewBar, .toast, .themeExit, dialog) {
   --bg: #272540;

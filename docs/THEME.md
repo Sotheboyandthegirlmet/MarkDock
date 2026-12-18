@@ -12,6 +12,8 @@
 
 > 在 theme.json 中用 tokens 设置系统弹窗、表单和主题组件共用的配色、圆角、边框与阴影。用 tokens.dark 补充深色模式差异。颜色写成六位十六进制值，长度使用整数 px。请检查正文、删除提示和焦点在两种模式下都能看清。
 
+> 如需改变系统弹窗、表单与预览条，请用 theme.json 的 system 配置包内字体、背景、尺寸、控件状态与入场动效。按需提供 mobile、tablet 和 dark 覆盖。请勿向 style.css 添加主页面选择器。
+
 > 使用图片、静态 SVG、视频或音频时，把素材一并打包到 assets/，所有路径以 ZIP 根目录为准。视频壁纸请提供封面并静音。不要使用远程地址、手写 data URL 或在循环内重复创建播放器。
 
 ## 最小主题
@@ -119,7 +121,7 @@ v2 主题可以在 `theme.json` 中加入 `tokens`。只想改圆角时写 `"tok
 
 所有长度写成带 `px` 的整数字符串。变量不接受 CSS 函数、透明色、URL、额外字段或多层 `dark`。导入报错时可按字段路径定位，例如 `tokens.dark.radius`。启动底色仍单独由 `startup.background` 指定。
 
-**系统界面。** 变量应用于书签和分类编辑、排序、站点与外观设置、登录退出、密码解锁、复制链接、删除确认、错误提示、预览条及独立设置入口。系统保留布局、表单、文案、操作权限和焦点管理。主页面不加载主题 HTML、CSS、字体或图片。系统按面板底色为原生控件选择明暗模式，检查正文、次要文字、强调文字和危险提示与面板的对比度。低于 4.5∶1 时会换用可读颜色，主按钮自动选择黑色或白色文字。输入底色或边框难以辨认时也会回退。
+**系统界面。** 变量应用于书签和分类编辑、排序、站点与外观设置、登录退出、密码解锁、复制链接、删除确认、错误提示、预览条及独立设置入口。系统保留结构、表单、文案、操作权限和焦点管理。主页面只通过下方的系统样式接口使用校验过的包内字体和图片。系统按面板底色为原生控件选择明暗模式，检查正文、次要文字、强调文字和危险提示与面板的对比度。低于 4.5∶1 时会换用可读颜色，主按钮自动选择黑色或白色文字。输入底色或边框难以辨认时也会回退。
 
 **主题页面。** 默认导航、菜单和成功提示会读取相同变量。在 `style.css` 中可用 `--ls-background`、`--ls-surface`、`--ls-text`、`--ls-muted`、`--ls-accent`、`--ls-danger`、`--ls-border`、`--ls-border-width`、`--ls-radius`、`--ls-control-radius` 和 `--ls-shadow`。其中 `--ls-accent` 是适合在面板上显示的强调文字色，`--accent` 仍是用户选择的个人主题色。主题自己的 CSS 可以在 iframe 内覆盖这些默认值，不影响系统弹窗。
 
@@ -135,6 +137,69 @@ v2 主题可以在 `theme.json` 中加入 `tokens`。只想改圆角时写 `"tok
   border-radius: var(--ls-control-radius);
 }
 ```
+
+## 系统样式
+
+v2 可选用 `theme.json` 的 `system`。下例能直接替换最小主题的配置，无需额外文件。只配置 `system` 时自动补齐默认配色。v1 忽略此字段，已有主题无需迁移。
+
+```json
+{
+  "apiVersion": 2,
+  "name": "青瓷",
+  "tokens": { "accent": "#146959", "radius": "18px", "dark": { "accent": "#8ddccc" } },
+  "system": {
+    "dialog": { "width": "510px", "motion": "rise", "duration": "180ms" },
+    "login.dialog": { "width": "380px", "motion": "zoom" },
+    "backdrop": { "background": "#10242370", "blur": "6px" },
+    "form": { "padding": "24px", "gap": "18px" },
+    "title": { "fontSize": "21px", "fontWeight": "700" },
+    "input": { "height": "44px", "borderRadius": "10px" },
+    "bookmark.input:focus": { "borderColor": "#258370" },
+    "primary": { "background": "linear-gradient(135deg, #125e50, #184738)", "transition": "120ms" },
+    "primary:hover": { "background": "#20473a" },
+    "preview": { "motion": [{ "y": -10, "opacity": 0 }, { "y": 2 }] },
+    "tablet": { "form": { "padding": "20px" } },
+    "mobile": { "form": { "padding": "16px", "gap": "12px" } },
+    "dark": { "input:focus": { "borderColor": "#8ddccc" } }
+  }
+}
+```
+
+### 组件与状态
+
+规则名由可选的弹窗名、组件名和可选的状态组成。比如 `input` 作用于所有弹窗的文本框，`bookmark.input:focus` 仅作用于书签编辑或添加时获得焦点的文本框。可用的弹窗名前缀有 `bookmark category sort settings site login logout unlock deleteBookmark deleteCategory copy`。
+
+| 位置 | 组件名 |
+|---|---|
+| 弹窗面板、遮罩、表单、标题、标签、辅助文字、底部操作区 | `dialog backdrop form title label hint footer` |
+| 输入、下拉、勾选框、开关所在行 | `input select checkbox toggle` |
+| 普通按钮通用规则、关闭、主操作、取消、危险操作 | `button close primary cancel danger` |
+| 排序行、主题选择和分类图标等选项、弹窗内 SVG | `row option icon` |
+| 全局报错文字、独立错误提示、预览条及其按钮、独立设置入口 | `alert toast preview previewButton exit` |
+
+全局项不加弹窗前缀。控件（上表第二、三行及 `row option previewButton exit`）支持 `:hover :focus :active :disabled :selected`，只在控件实际具备该状态时生效。颜色样本本身的按钮保留原色。成功提示由主题页面的 `.ls-toast` 和 `toast.html` 定制。
+
+基础规则后依次应用 `tablet`（≤960px）、`mobile`（≤540px）和 `dark`。深色模式取自外观设置，`dark` 内也可写 `tablet`、`mobile`。选择器更具体的规则优先，建议在覆盖时沿用同一规则名。
+
+### 支持的属性
+
+除关键帧中的数字外，属性值均使用字符串。长度和时间使用带单位的整数。尺寸过大时会按可视区域收紧，弹窗可滚动。未知字段、越界数值和非法路径会在导入时报告具体位置。
+
+| 适用范围 | 属性和取值 |
+|---|---|
+| 文字（除遮罩、图标、勾选框） | `fontFamily` 接受 `system-ui sans-serif serif monospace rounded` 或包内字体路径。另有 `fontSize` 12–24px、`fontWeight` 400 至 800 的整百值、`lineHeight` 1.2–1.9（一位小数）、`letterSpacing` 0–3px |
+| `dialog` | `width` 300–960px，`image` 接受包内图片路径、双色线性渐变或 `none`，系统叠加面板底色保护文字 |
+| `backdrop` | `background` 六位或八位十六进制颜色，`blur` 0–20px |
+| 间距 | `form footer preview label` 可设置 `gap` 4–32px。`form preview toast alert` 可设置 `padding` 4–40px |
+| 控件（除勾选框） | `height` 最小高度 32–64px，`paddingInline` 4–32px，`transition` 0–400ms |
+| 上述控件及 `dialog preview toast alert` | `borderRadius` 0–40px、`borderWidth` 1–4px、`borderColor` 六位十六进制颜色、`borderStyle` 取 `solid dashed dotted double`。阴影 `boxShadow` 可设 `none` 或单层如 `0px 4px 12px #12345644`，支持可选的一位整数 px 扩散半径 |
+| `primary cancel close input select row option exit previewButton` | `background` 六位十六进制颜色或示例格式的双色渐变，角度 0–360。系统自动选择黑字或白字，渐变两端须适合同一种字色 |
+| `icon checkbox` | `size` 16–28px。图标可设 `strokeWidth` 1–3.5，步长 0.5。勾选框可设 `accentColor` 六位十六进制颜色 |
+| `dialog preview toast exit` | `motion` 可用 `none fade rise slide zoom` 或自定义关键帧，`duration` 0–400ms，`easing` 可用 `linear ease ease-in ease-out ease-in-out` |
+
+关键帧数组可写 1–6 帧，按时间等分。每帧可设 `x`、`y`（−32 至 32，单位为 px）、`scale`（0.85–1.05）、`opacity`（0–1）。末尾自动恢复正常位置和不透明度。手动关闭弹窗时反向播放，提交和切换面板不等待动效。系统开启「减少动态效果」时关闭这些动效。
+
+例如将 `"fontFamily": "assets/trail.woff2"` 和 `"image": "assets/evening.png"` 写进 `dialog`，并把对应文件放进 ZIP。完整用法见[像素背包](../themes/pixel/theme.json)。登录、解锁、退出、删除确认、密码、关键操作和报错等文字保留系统字体。系统样式不接受任意 CSS 选择器、脚本、定位或隐藏控件的属性，每次恢复缓存均重新校验。
 
 ## 导航选择
 
@@ -401,7 +466,11 @@ v1 和 v2 都可直接在 `index.html` 和 `style.css` 中引用。预览和应�
 
 普通 HTML 元素可写 `class id title lang dir aria-label aria-hidden data-*`，属性值是静态文本。自定义 `id` 必须以英文字母开头，后续仅用英文字母、数字、下划线或短横线，最长 64 个字符。首页和组件之间不可重名，保留 `group-` 和 `ls-` 前缀。循环内请改用类名。宽高属性用正整数，百分比请写到样式里。
 
-`style` 仅支持自定义变量及 `color background-color opacity width height aspect-ratio object-fit` 的简单值，如 `#b3f3e0`、`0.8`、`12rem`。函数、动画和资源引用请放到 `style.css`。不要把系统操作、搜索或循环放进折叠面板、进度条或媒体后备内容，也不要在按钮内嵌套折叠面板。
+`style` 支持自定义变量和下列属性的简单值，如 `#b3f3e0`、`0.8`、`12rem`。函数、关键帧和资源引用请放到 `style.css`。不要把系统操作、搜索或循环放进折叠面板、进度条或媒体后备内容，也不要在按钮内嵌套折叠面板。
+
+- 颜色与排版可用 `color background-color opacity font-size font-weight line-height letter-spacing text-align text-shadow`。
+- 布局可用 `width height min-width min-height max-width max-height aspect-ratio object-fit object-position margin padding gap border border-radius box-shadow grid-column grid-row flex align-self justify-self`。
+- 动效时间可用 `animation-delay animation-duration transition-duration`。
 
 可将下例直接放在最小主题的搜索框前。
 
@@ -453,6 +522,8 @@ CSS 支持本地图片和 WOFF2、WOFF、TTF、OTF 字体。多倍图使用下�
 - 直接写 `src`，不要放 `source` 等子元素。播放器不能放入分组、菜单项循环、操作按钮或 `summary` 内。切换主题或关闭预览时，卸载的播放器会释放媒体地址。
 
 ## 文件及权限
+
+**主题始终禁止发起外部网络请求。** 所有主题素材随 ZIP 提供，不支持 CDN、远程字体、统计服务或第三方接口。即使将来引入 JavaScript 沙盒，也不会授予主题联网权限。用户主动打开书签、MarkDock 自身读取站点图标和保存书签等业务操作由程序负责，不向主题提供通用网络接口。
 
 - v1 和 v2 共用的基础标签有 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。基础属性为 class，ls-action、ls-if 和组件内的 ls-icon 可额外使用 name。v2 的原生标签扩展见上节。
 - class 支持英文字母、数字、下划线、冒号、点、斜线和连字符。支持 `sm:`、`md:`、`hover:` 等常规变体。最多 400 个不同类，每个类不超过 96 个字符，不支持方括号任意值。自定义规则请写入 style.css。主题不依赖外部 Tailwind 服务。

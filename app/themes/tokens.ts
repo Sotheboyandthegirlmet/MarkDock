@@ -15,7 +15,7 @@ type Palette = Partial<Record<typeof colors[number] | keyof typeof lengths, stri
 export type ThemeTokens = Palette & { dark?: Palette };
 const hex = /^#[\da-f]{6}$/i;
 
-// Only these literal values may cross from a ZIP into the host document.
+// Palette fields accept literal values only.
 function readPalette(value: unknown, path: string): Palette {
   requireValid(value && typeof value === "object" && !Array.isArray(value), path + " 必须是对象");
   const result: Record<string, string> = {};
@@ -57,7 +57,7 @@ function luminance(color: string) {
   return .2126 * r + .7152 * g + .0722 * b;
 }
 
-function ink(bg: string) {
+export function ink(bg: string) {
   return luminance(bg) > .179 ? "#000000" : "#ffffff";
 }
 
@@ -68,11 +68,10 @@ function readable(color: string, bg: string, minimum = 4.5) {
 }
 
 // Resolve per mode, including when only a radius or a single color was supplied.
-export function resolveTokens(tokens: ThemeTokens | undefined, dark: boolean, preference: string) {
-  if (!tokens) return;
-  const { dark: overrides, ...base } = tokens;
+export function resolveTokens(tokens: ThemeTokens | undefined, dark: boolean, preference: string, system = false) {
+  const { dark: overrides, ...base } = tokens ?? {};
   const p = dark ? { ...base, ...overrides } : base;
-  if (!Object.keys(p).length) return;
+  if (!system && !Object.keys(p).length) return;
   const surface = p.surface ?? p.background ?? (dark ? "#1e1e24" : "#ffffff");
   const scheme = ink(surface) === "#ffffff" ? "dark" : "light";
   const dim = scheme === "dark";

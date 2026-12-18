@@ -1,7 +1,7 @@
 {
   "apiVersion": 2,
   "name": "像素背包",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "startup": {
     "background": "#1b1d43"
   },
@@ -22,6 +22,46 @@
       "surface": "#17182d",
       "border": "#69658c"
     }
+  },
+  "system": {
+    "dialog": {
+      "width": "480px",
+      "fontFamily": "assets/trail.woff2",
+      "image": "assets/evening.png",
+      "motion": [{ "y": 16, "opacity": 0 }, { "y": -2, "opacity": 1 }],
+      "duration": "160ms"
+    },
+    "login.dialog": { "width": "380px", "motion": "zoom" },
+    "backdrop": { "background": "#100d2cb3", "blur": "2px" },
+    "form": { "padding": "26px", "gap": "18px" },
+    "title": { "fontSize": "20px", "letterSpacing": "2px", "fontWeight": "800" },
+    "label": { "fontSize": "14px" },
+    "input": { "height": "42px", "boxShadow": "0px 3px 0px #17152c" },
+    "select": { "height": "42px" },
+    "input:focus": { "borderColor": "#ffda84" },
+    "checkbox": { "size": "19px", "accentColor": "#ffda84" },
+    "icon": { "strokeWidth": "2.5" },
+    "button": { "transition": "90ms" },
+    "primary": {
+      "height": "40px",
+      "background": "linear-gradient(180deg, #ffe69e, #f4b660)",
+      "boxShadow": "0px 4px 0px #8a492d",
+      "fontWeight": "700"
+    },
+    "primary:hover": { "background": "#fff0b0" },
+    "primary:active": { "boxShadow": "0px 1px 0px #8a492d" },
+    "cancel": { "height": "40px", "borderStyle": "dashed" },
+    "close:hover": { "background": "#ffda84" },
+    "row:active": { "borderColor": "#ffda84" },
+    "preview": { "motion": "slide", "gap": "10px" },
+    "toast": { "motion": "rise", "fontWeight": "600" },
+    "alert": { "fontSize": "14px", "fontWeight": "700" },
+    "mobile": {
+      "form": { "padding": "16px", "gap": "12px" },
+      "title": { "fontSize": "18px" },
+      "preview": { "gap": "6px" }
+    },
+    "dark": { "dialog": { "image": "assets/night.png" } }
   },
   "author": "MarkDock"
 }
