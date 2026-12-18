@@ -1,9 +1,26 @@
 {
   "apiVersion": 2,
   "name": "像素背包",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "startup": {
-    "background": "#1b1d43"
+    "background": "#1b1d43",
+    "backgroundSize": "stretch",
+    "backgroundPosition": [50, 100],
+    "pixelated": true,
+    "skeleton": { "panel": "#282542", "card": "#393655" },
+    "periods": {
+      "morning": { "image": "assets/morning.png", "gradient": ["#655698", "#f5979d", "#80537d", "#432d52"] },
+      "afternoon": { "image": "assets/afternoon.png", "gradient": ["#286abe", "#77c2e8", "#536da3", "#214678"] },
+      "evening": { "image": "assets/evening.png", "gradient": ["#30205d", "#aa5786", "#673c76", "#301946"] },
+      "night": { "image": "assets/night.png", "gradient": ["#101336", "#403980", "#302c62", "#151e42"] }
+    },
+    "dark": {
+      "brightness": 66,
+      "saturation": 85,
+      "skeleton": { "panel": "#222449", "card": "#56518a" }
+    },
+    "narrow": { "backgroundSize": "height", "backgroundPosition": [92, 100] },
+    "transition": { "duration": 100 }
   },
   "tokens": {
     "background": "#343150",

@@ -70,16 +70,16 @@ function sourceKey(bytes: Uint8Array) {
   return "idb:" + bytes.length + ":" + checksum(bytes);
 }
 
-function outputChecksum({ apiVersion, name, html, css, pixelChrome, background, tokens, system, sources, assets }: CompiledTheme) {
-  const metadata = JSON.stringify([apiVersion, name, pixelChrome, background, tokens, system, sources]);
+function outputChecksum({ apiVersion, name, html, css, pixelChrome, background, startup, tokens, system, sources, assets }: CompiledTheme) {
+  const metadata = JSON.stringify([apiVersion, name, pixelChrome, background, startup, tokens, system, sources]);
   let hash = checksum(css, checksum(html, checksum(metadata)));
   for (const [path, data] of Object.entries(assets)) hash = checksum(data, checksum(path, hash));
   return hash;
 }
 
 async function write({ theme, bytes, key }: LoadedTheme) {
-  const { apiVersion, name, pixelChrome, background, tokens, system, html, css, sources, assets } = theme;
-  const compiled = { apiVersion, name, pixelChrome, background, tokens, system, html, css, sources, assets };
+  const { apiVersion, name, pixelChrome, background, startup, tokens, system, html, css, sources, assets } = theme;
+  const compiled = { apiVersion, name, pixelChrome, background, startup, tokens, system, html, css, sources, assets };
   const entry: Entry = {
     bytes,
     source: key === "pixel" ? sourceKey(bytes) : key,

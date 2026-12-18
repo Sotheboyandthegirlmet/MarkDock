@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
 import { discardPackage, loadTheme, pixelURL, savePackage, type LoadedTheme } from "./cache";
-import { activeKey, backgroundKey, finishThemeStartup, startupTimeout, storageKey } from "./startup";
+import { activeKey, backgroundKey, finishThemeStartup, saveStartup, startupKey, startupTimeout, storageKey } from "./startup";
 import { maxZip } from "./assets";
 
 function resetSelection() {
   localStorage.removeItem(activeKey);
   localStorage.removeItem("linkspace.activeTheme");
   localStorage.removeItem(backgroundKey);
+  localStorage.removeItem(startupKey);
 }
 
 // Move existing browser preferences only after the new key is safely written.
@@ -35,6 +36,7 @@ async function migratePackage(source: string, result: LoadedTheme, signal: Abort
     if (!signal.aborted && id === result.key && readPreference(storageKey) === source) {
       localStorage.setItem(storageKey, id);
       localStorage.removeItem("linkspace.zip");
+      if (readPreference(activeKey) === "custom") saveStartup(id, result.theme.startup, result.theme.assets);
     }
   } catch {
     // The original package is still available for the next visit.
@@ -56,6 +58,7 @@ async function selectCustom(preview: LoadedTheme) {
     throw error;
   }
   localStorage.removeItem("linkspace.zip");
+  saveStartup(next, preview.theme.startup, preview.theme.assets);
   if (previous !== next) discardPackage(previous);
 }
 
@@ -95,6 +98,11 @@ export function useTheme() {
         setActive({ key: result.key, theme: result.theme });
         if (key === "custom") {
           setSaved(result.theme.name);
+          // Populate a missing record for themes installed before the startup extension.
+          if (result.theme.startup && source.startsWith("idb:") && !(startupKey in localStorage) &&
+              readPreference(storageKey) === source && readPreference(activeKey) === "custom") {
+            saveStartup(source, result.theme.startup, result.theme.assets);
+          }
           void migratePackage(source, result, signal);
         }
       } catch {
@@ -135,6 +143,7 @@ export function useTheme() {
       } else if (preview) {
         if (preview.key === "pixel") {
           localStorage.setItem(activeKey, "pixel");
+          localStorage.removeItem(startupKey);
         } else {
           await selectCustom(preview);
           setSaved(preview.theme.name);

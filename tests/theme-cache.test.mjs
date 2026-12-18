@@ -53,6 +53,7 @@ test("预览不落盘，应用后复用 CSS、图片和字体，同名新包按�
   assert.equal(warm.theme.dock, preview.theme.dock);
   assert.equal(warm.theme.apiVersion, 2);
   assert.deepEqual(warm.theme.tokens, preview.theme.tokens);
+  assert.deepEqual(warm.theme.startup, preview.theme.startup);
   assert.equal(warm.theme.systemCSS, preview.theme.systemCSS);
   assert.match(warm.theme.systemCSS, /@font-face/);
   assert.equal(warm.theme.tokens.dark.surface, "#17182d");
@@ -79,6 +80,7 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
     (entry) => { entry.compiler = "old"; },
     (entry) => { entry.compiled.css = "body{}"; },
     (entry) => { entry.compiled.tokens.dark.surface = "#ffffff"; },
+    (entry) => { entry.compiled.startup.periods.night.image = "assets/morning.png"; },
     (entry) => { entry.compiled.system.dialog.width = "320px"; },
     (entry) => { entry.compiled.sources.toast = "损坏"; },
     (entry) => { entry.compiled.assets["assets/pack.png"] = "损坏"; },
@@ -92,6 +94,7 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
   }
   assert.throws(() => restoreTheme({ ...preview.theme, html: "<script></script>" }), /不支持的标签/);
   assert.throws(() => restoreTheme({ ...preview.theme, tokens: { shadow: "url(test)" } }), /tokens.shadow/);
+  assert.throws(() => restoreTheme({ ...preview.theme, startup: { image: "https://example.org/sky.png" } }), /startup.image/);
   assert.throws(() => restoreTheme({ ...preview.theme, system: { dialog: { image: "https://example.org" } } }), /system.dialog.image/);
   assert.equal(restoreTheme({ ...preview.theme, systemCSS: "body{display:none}" }).systemCSS, preview.theme.systemCSS);
   assert.throws(() => restoreTheme({ ...preview.theme, sources: { toast: "<script></script>" } }), /不支持的标签/);

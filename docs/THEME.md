@@ -8,6 +8,8 @@
 
 > 按需使用下文的动态主题 API。在文本中放置时间占位符，在 CSS 中读取 .ls-page 的数据属性和变量。为动态装饰保留静态回退，尊重减少动态效果偏好。
 
+> 在 theme.json 的 startup 中指定与首页一致的底色、背景图和面板配色。视频壁纸可将同一张静态封面用于 startup.image 与 video 的 poster。若首页会随时段、深色模式或屏幕比例改变，请让启动画面也使用对应样式。
+
 > 若需要重新排列导航按钮、菜单项内部元素或提示内容，请在 components/ 下只提供需要替换的 HTML 模板。菜单项使用 ls-menu-items 循环，保留系统提供的操作名称和设置入口。使用 ls-command 调用现有菜单操作。弹窗布局只使用 dialogs/ 下的受控插槽，禁止自制密码框。
 
 > 在 theme.json 中用 tokens 设置系统弹窗、表单和主题组件共用的配色、圆角、边框与阴影。用 tokens.dark 补充深色模式差异。颜色写成六位十六进制值，长度使用整数 px。请检查正文、删除提示和焦点在两种模式下都能看清。
@@ -26,8 +28,6 @@
 
 可选的 `startup.background` 用于刷新时的首屏背景。建议与主题的页面底色一致，使用六位十六进制颜色。
 
-刷新时，MarkDock 会提前读取浏览器中的主题缓存。已应用的主题在当前标签页记录首屏可见面板的位置、尺寸和页面纯色底色，最多 48 个矩形，不保存书签内容或截图。主题包、窗口尺寸和深色偏好都匹配时才复用轮廓。自定义主题的图片与 CSS 仍在隔离页面中加载。主题就绪后，启动画面在 100 毫秒内淡出，开启「减少动态效果」时直接显示。
-
 ```json
 {
   "apiVersion": 2,
@@ -36,7 +36,7 @@
 }
 ```
 
-点击「应用主题」后，浏览器会单独保存启动色。下次访问时，启动色会一直显示到主题内容和动态样式挂载完成。省略或填写无效颜色时，使用当前明暗模式对应的默认底色。预览和取消不会改动已保存的启动色。
+点击「应用主题」后，浏览器会单独保存启动色。旧版只配置底色的主题继续可用，省略或填写无效底色时可回退到默认颜色。更多选项见[启动画面](#启动画面)。
 
 **index.html** 只写片段。所有 ls 标签必须有闭合标签。
 
@@ -70,6 +70,62 @@ body { background: #eef6f3; color: #21433c }
 .ls-page[data-dark="true"] { background: #13201e; color: #eee; min-height: 100vh }
 .ls-page[data-dark="true"] .card { background: #243733 }
 ```
+
+## 启动画面
+
+v2 的 `startup` 为可选配置。它只影响首页刷新到主题就绪之间的画面。正式页面仍由包内的 HTML 和 CSS 绘制。让两边使用一致的背景图、裁切位置和颜色，可以减少切换时的跳变。
+
+例如，下面的配置使用[像素背包](../themes/pixel/theme.json)现有的两张图片。放在 `theme.json` 中，确保 ZIP 中有对应的 `assets/afternoon.png` 和 `assets/night.png`。
+
+```json
+{
+  "apiVersion": 2,
+  "name": "湖畔",
+  "startup": {
+    "background": "#286abe",
+    "image": "assets/afternoon.png",
+    "backgroundSize": "cover",
+    "backgroundPosition": [50, 100],
+    "skeleton": { "panel": "#282542", "card": "#393655" },
+    "periods": {
+      "night": { "background": "#101336", "image": "assets/night.png" }
+    },
+    "dark": {
+      "background": "#101336",
+      "image": "assets/night.png",
+      "skeleton": { "panel": "#17182d" }
+    },
+    "narrow": { "backgroundPosition": [92, 100] },
+    "transition": { "duration": 120 }
+  }
+}
+```
+
+| 场景字段 | 取值和效果 |
+| --- | --- |
+| `background` | 六位十六进制底色，如 `#101336`。 |
+| `image` | ZIP 内 `assets/` 目录下的 PNG、JPG、JPEG 或 WebP 文件。用静态图片作为视频封面，启动期间不播放视频。 |
+| `backgroundSize` | `cover` 默认铺满并裁切，`contain` 完整显示，`stretch` 拉伸铺满，`height` 按高度等比缩放。 |
+| `backgroundPosition` | 水平和垂直位置各取 0–100 的整数，默认居中。`[50, 100]` 表示底部居中。 |
+| `gradient` | 2–4 个六位十六进制颜色，从上到下均匀渐变，绘制在图片下方。 |
+| `skeleton.panel`、`skeleton.card` | 面板与书签卡片的轮廓填充色，均使用六位十六进制颜色。 |
+| `pixelated` | 布尔值，像素画可设为 `true`，默认关闭。 |
+| `brightness`、`saturation` | 0–100 的整数百分比，默认均为 100。对整个启动画面生效，包括轮廓。 |
+
+场景按下列顺序合并，后面的字段覆盖前面同名字段。未指定的值沿用上一级，`skeleton` 的两个颜色独立继承。
+
+1. 读取 `startup` 基础场景。
+2. 采用浏览器本地时间对应的 `periods`。06:00 起为 `morning`，12:00 起为 `afternoon`，18:00 起为 `evening`，22:00 至次日 06:00 为 `night`。
+3. MarkDock 深色模式下依次应用 `dark` 和 `dark.periods` 对应场景。
+4. 刷新时窗口宽高比小于或等于 5:4，再应用 `narrow`。
+
+`transition.duration` 仅放在 `startup` 根层，接受 0–300 的整数毫秒，默认 100。设为 0 或系统开启「减少动态效果」时立即显示主题。该时长只控制启动画面淡出，不给加载过程额外加等待时间。
+
+**资源和缓存**
+
+- 启动图去重后合计最多 256 KiB，仍计入主题包原有预算。只接受包内图片路径，不支持远程地址、手写 data URL、SVG、视频文件或自定义 CSS。载入视频壁纸时，可将 `<video poster="assets/cover.webp">` 的封面路径同时填入 `startup.image`。
+- 应用主题后，浏览器会为当前包保存一份启动配置及图片。预览或取消不会替换它。刷新时先绘制启动画面，同时预读 IndexedDB。空间不足时优先保留配色和过渡，无法使用 IndexedDB 而以旧版 Base64 存储的包仅使用启动底色。切回 Linear 或进入安全模式会清除启动配置。
+- 当前标签页最多保存 48 个可见轮廓的位置和尺寸，以及可识别的纯色底色，不保存书签内容或截图。只有主题包、窗口尺寸和深色偏好都匹配才复用轮廓。首次打开时可能只有背景。
 
 ## 全局设计变量
 

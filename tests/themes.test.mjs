@@ -74,7 +74,7 @@ test("Linear 首帧读取深色偏好，安全模式不加载主题，像素场�
   for (const hour of [5, 6, 12, 18, 22]) {
     const { root } = boot(pixel, "", w => { w.Date.prototype.getHours = () => hour; });
     assert.equal(root.dataset.scene, localTime(new Date(2026, 0, 1, hour)).css["data-period"]);
-    assert.equal(root.dataset.sceneDark, "");
+    assert.equal(root.style.getPropertyValue("--startup-filter"), "brightness(66%) saturate(85%)");
   }
   assert.equal(boot({ markdock: "{bad" }).root.dataset.startDark, undefined);
 });

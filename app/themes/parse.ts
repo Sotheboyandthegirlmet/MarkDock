@@ -5,6 +5,7 @@ import { assetPath, assetType, maxMedia, maxPackage, maxZip, requireValid, type 
 import { svgImage } from "./svg.ts";
 import { parseTokens } from "./tokens.ts";
 import { compileSystem } from "./system.ts";
+import { parseStartup, startupColor } from "./startupConfig.ts";
 import { layoutNames, layoutPath } from "./layouts.ts";
 export { maxZip };
 
@@ -108,7 +109,8 @@ export function unpack(bytes: Uint8Array) {
   let index = 0;
   const style = checked.replace(/\0/g, () => urls[index++]);
   const color = meta.startup?.background;
-  const background = typeof color === "string" && /^#[\da-f]{6}$/i.test(color) ? color : undefined;
+  const background = typeof color === "string" && startupColor.test(color) ? color : undefined;
+  const startup = parseStartup(meta.startup, meta.apiVersion, assets);
   return {
     apiVersion: meta.apiVersion as 1 | 2,
     name: meta.name as string,
@@ -117,6 +119,7 @@ export function unpack(bytes: Uint8Array) {
     system: meta.apiVersion === 2 ? meta.system : undefined,
     systemCSS: compileSystem(meta.system, meta.apiVersion, assets),
     background,
+    startup,
     sources,
     assets,
     style,
