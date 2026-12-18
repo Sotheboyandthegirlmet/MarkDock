@@ -23,6 +23,16 @@ export type Menu = {
   trigger: HTMLElement;
 };
 
+export function contextMenuProps(open: React.MouseEventHandler) {
+  return {
+    onContextMenu: open,
+    onPointerDown(e: React.PointerEvent) {
+      // A menu rendered inside the theme page must not open the page menu.
+      if (e.button === 2 && !(e.target as Element).closest('[role="menu"]')) open(e);
+    },
+  };
+}
+
 export function ContextMenu({
   menu,
   items,

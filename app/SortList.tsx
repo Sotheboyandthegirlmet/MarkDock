@@ -18,6 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "lucide-react";
+import { contextMenuProps } from "./ContextMenu";
 
 type Item = { id: number; name: string };
 export function SortableCard({
@@ -35,7 +36,7 @@ export function SortableCard({
     <article
       ref={setNodeRef}
       className={isDragging ? "dragging" : ""}
-      onContextMenu={onMenu}
+      {...contextMenuProps(onMenu)}
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
       {children}
