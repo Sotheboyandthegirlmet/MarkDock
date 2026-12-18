@@ -1,3 +1,8 @@
+import {
+  canvasEvents, imagePath, maxCanvases, validDrawing, validSize, withinBudget,
+  type CanvasPointer, type CanvasSpec, type DrawCommand,
+} from "./canvasProtocol.ts";
+
 export const scriptBytes = 64 * 1024;
 export const executionMs = 500;
 export const eventMs = 30;
@@ -6,7 +11,7 @@ export const logLength = 256;
 export const storageBytes = 256 * 1024;
 export const maxChanges = 64;
 
-export const permissions = ["events", "ui", "storage", "appearance", "bookmarks"] as const;
+export const permissions = ["events", "ui", "storage", "appearance", "bookmarks", "canvas"] as const;
 export type Permission = typeof permissions[number];
 export type Appearance = { dark: boolean; accent: string; layout: string };
 export type Stats = { bookmarks: number; categories: number; starred: number; pinned: number };
@@ -16,15 +21,20 @@ export type Config = {
   appearance?: Appearance;
   bookmarks?: Stats;
   viewport?: Viewport;
+  canvases?: CanvasSpec[];
   storage?: string;
 };
 
-export type Run = { type: "run"; source: string; config: Config };
+// Transferred only to the trusted Worker. The VM receives the serializable config alone.
+export type Run = { type: "run"; source: string; config: Config; images?: Record<string, string> };
+export type Layer = { index: number; image: string };
 export type ThemeEvent =
   | { name: "suspend" | "resume" | "dispose" }
   | { name: "pointermove"; value: { x: number; y: number; clientX: number; clientY: number } }
   | { name: "viewport"; value: Viewport }
   | { name: "time"; value: number }
+  | { name: "frame"; value: number }
+  | { name: "canvas"; value: CanvasPointer }
   | { name: "action"; value: string }
   | { name: "appearance"; value: Appearance }
   | { name: "bookmarks"; value: Stats };
@@ -40,6 +50,8 @@ export type Update = {
   logs: string[];
   changes: Change[];
   watch: string[];
+  draw?: DrawCommand[];
+  layers?: Layer[];
   storage?: string;
 };
 export type Result = Update | { type: "failed"; reason: "unavailable" | "timeout" | "script" | "storage" };
@@ -95,11 +107,29 @@ function validViewport(data: unknown) {
     [data.width, data.height, data.scrollY].every(Number.isFinite);
 }
 
+function validCanvases(data: unknown): data is CanvasSpec[] {
+  return Array.isArray(data) && data.length <= maxCanvases &&
+    data.every(c => record(c) && only(c, ["name", "width", "height"]) && validName(c.name) &&
+      typeof c.width === "number" && typeof c.height === "number" &&
+      validSize({ name: c.name, width: c.width, height: c.height })) &&
+    new Set(data.map(c => c.name)).size === data.length && withinBudget(data);
+}
+
+function validImages(data: unknown) {
+  if (!record(data)) return false;
+  let total = 0;
+  return Object.entries(data).every(([key, value]) => imagePath(key) && typeof value === "string" &&
+    (total += value.length) <= 4 * 1024 * 1024 + 4096);
+}
+
 export function isRun(data: unknown): data is Run {
   if (!record(data) || data.type !== "run" || !validSource(data.source) || !record(data.config)) return false;
-  const { permissions: list, appearance, bookmarks, viewport, storage } = data.config;
-  return only(data, ["type", "source", "config"]) &&
-    only(data.config, ["permissions", "appearance", "bookmarks", "viewport", "storage"]) && validPermissions(list) &&
+  const { permissions: list, appearance, bookmarks, viewport, storage, canvases } = data.config;
+  return only(data, ["type", "source", "config", "images"]) &&
+    only(data.config, ["permissions", "appearance", "bookmarks", "viewport", "storage", "canvases"]) && validPermissions(list) &&
+    (list.includes("canvas") ? validCanvases(canvases) &&
+      (data.images === undefined || validImages(data.images)) :
+      canvases === undefined && data.images === undefined) &&
     (list.includes("appearance") ? validAppearance(appearance) : appearance === undefined) &&
     (list.includes("bookmarks") ? validStats(bookmarks) : bookmarks === undefined) &&
     (list.includes("events") ? validViewport(viewport) : viewport === undefined) &&
@@ -113,7 +143,14 @@ export function isEvent(data: unknown, grants: Permission[]): data is ThemeEvent
   if (!only(data, ["name", "value"])) return false;
   if (name === "appearance") return grants.includes("appearance") && validAppearance(value);
   if (name === "bookmarks") return grants.includes("bookmarks") && validStats(value);
+  if (name === "frame") return grants.includes("canvas") && typeof value === "number" && Number.isFinite(value) && value >= 0;
   if (!grants.includes("events")) return false;
+  if (name === "canvas") return grants.includes("canvas") && record(value) &&
+    only(value, ["index", "type", "x", "y", "pointerType", "buttons"]) &&
+    typeof value.index === "number" && Number.isInteger(value.index) && value.index >= 0 && value.index < maxCanvases &&
+    canvasEvents.some(type => type === value.type) &&
+    (value.pointerType === "mouse" || value.pointerType === "pen" || value.pointerType === "touch") &&
+    [value.x, value.y].every(Number.isFinite) && Number.isInteger(value.buttons);
   if (name === "time") return Number.isSafeInteger(value);
   if (name === "action") return validName(value);
   if (name === "viewport") return validViewport(value);
@@ -136,17 +173,36 @@ function isChange(data: unknown, grants: Permission[]): data is Change {
   return op === "class" && validName(id) && validName(key) && !/^(ls|md)-/.test(key) && typeof value === "boolean";
 }
 
+function validLayers(data: unknown, specs: CanvasSpec[]) {
+  if (!Array.isArray(data) || !data.length || data.length > specs.length) return false;
+  const seen = new Set<number>();
+  for (const item of data) {
+    if (!record(item) || !only(item, ["index", "image"])) return false;
+    const { index, image } = item;
+    if (typeof index !== "number" || !Number.isInteger(index) || seen.has(index) || !specs[index] ||
+        typeof image !== "string" || !image.startsWith("data:image/png;base64,iVBORw0KGgo") ||
+        image.length > specs[index].width * specs[index].height * 7 + 65536) return false;
+    seen.add(index);
+  }
+  return true;
+}
+
 // Check both in the Worker and at the receiving end. Never trust the guest's copy of the grants.
-export function isReply(data: unknown, grants: Permission[] = []): data is Reply {
+type CanvasChannel = { commands?: CanvasSpec[] } | { layers?: CanvasSpec[] };
+export function isReply(data: unknown, grants: Permission[] = [], channel: CanvasChannel = {}): data is Reply {
   if (!record(data)) return false;
   if (data.type === "ready") return only(data, ["type"]);
   if (data.type === "failed") return only(data, ["type", "reason"]) && (data.reason === "unavailable" ||
     data.reason === "timeout" || data.reason === "script" || data.reason === "storage");
-  return data.type === "complete" && only(data, ["type", "logs", "changes", "watch", "storage"]) &&
+  return data.type === "complete" && only(data, ["type", "logs", "changes", "watch", "storage", "draw", "layers"]) &&
+    (data.layers === undefined || (grants.includes("canvas") && "layers" in channel && validLayers(data.layers, channel.layers ?? []))) &&
+    (data.draw === undefined || (grants.includes("canvas") && "commands" in channel && validDrawing(data.draw, channel.commands?.length ?? 0))) &&
     Array.isArray(data.logs) && data.logs.length <= maxLogs &&
     data.logs.every((line) => typeof line === "string" && line.length <= logLength) &&
     Array.isArray(data.changes) && data.changes.length <= maxChanges && data.changes.every((c) => isChange(c, grants)) &&
-    Array.isArray(data.watch) && data.watch.length <= 2 &&
-    data.watch.every((key) => grants.includes("events") && (key === "time" || key === "pointermove")) &&
+    Array.isArray(data.watch) && data.watch.length <= 4 && new Set(data.watch).size === data.watch.length &&
+    data.watch.every((key) => key === "frame" ? grants.includes("canvas") :
+      grants.includes("events") && (key === "time" || key === "pointermove" ||
+        (key === "canvas" && grants.includes("canvas")))) &&
     (data.storage === undefined || (grants.includes("storage") && validStorage(data.storage)));
 }

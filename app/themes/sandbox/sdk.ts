@@ -1,3 +1,4 @@
+import { canvasSdk } from "./canvasSdk.ts";
 import { logLength, maxChanges, maxLogs } from "./protocol.ts";
 
 // This source runs entirely inside QuickJS. Only dispatch and flush handles leave its closure.
@@ -38,7 +39,7 @@ export const sdk = String.raw`
     for (const fn of [...(listeners.get(name) || [])]) await fn(value);
   }
   function emit(name, value) {
-    if (["ready","suspend","resume","dispose","time","viewport","pointermove","bookmarks","appearance"].includes(name))
+    if (["ready","suspend","resume","dispose","time","viewport","pointermove","bookmarks","appearance","frame","canvas"].includes(name))
       throw new Error("Reserved event");
     return notify(check(name), value);
   }
@@ -60,6 +61,7 @@ export const sdk = String.raw`
       subscribe: (key, fn) => on("state:" + check(key), fn),
     }
   };
+  ${canvasSdk}
   if (allowed("ui")) {
     const setText = (id, value) => change({ op: "text", id: check(id), value: String(value) });
     const setStyle = (id, key, value) => change({
@@ -97,15 +99,24 @@ export const sdk = String.raw`
   return {
     dispatch(json) {
       const { name, value } = parse(json);
+      if (name === "frame") return animate(value);
+      if (name === "canvas") {
+        const { index, ...event } = value;
+        return notify("canvas:" + index + ":" + event.type, event);
+      }
       if (name === "viewport" || name === "appearance") api[name] = value;
       if (name === "bookmarks") config.bookmarks = value;
       return notify(name === "action" ? "action:" + value : name, value);
     },
     flush() {
       const watch = allowed("events") ? ["time", "pointermove"].filter(key => listeners.has(key)) : [];
+      if (frames.size) watch.push("frame");
+      if (allowed("canvas") && allowed("events") && [...listeners.keys()].some(key => key.startsWith("canvas:")))
+        watch.push("canvas");
       const storage = dirty ? stringify(values) : undefined;
       dirty = false;
-      return stringify({ type: "complete", changes: changes.splice(0), logs: logs.splice(0), watch, storage });
+      return stringify({ type: "complete", changes: changes.splice(0), logs: logs.splice(0), watch, storage,
+        draw: draw.length ? draw.splice(0) : undefined });
     }
   };
 })`;

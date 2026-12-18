@@ -1,4 +1,5 @@
 import { createSession, loadEngine } from "./engine.ts";
+import { createPainter } from "./painter.ts";
 import { isEvent, isRun, type Permission, type Reply } from "./protocol.ts";
 
 function send(reply: Reply) {
@@ -7,20 +8,39 @@ function send(reply: Reply) {
 
 loadEngine().then((engine) => {
   let session: ReturnType<typeof createSession> | undefined;
+  let painter: ReturnType<typeof createPainter> | undefined;
   let grants: Permission[] = [];
-  self.onmessage = ({ data }: MessageEvent<unknown>) => {
+  // The host waits for the acknowledgement before posting the next event, including during decode.
+  self.onmessage = async ({ data }: MessageEvent<unknown>) => {
     let result: Reply;
-    if (!session && isRun(data)) {
-      grants = data.config.permissions;
-      session = createSession(engine, data);
-      result = session.execute();
-    } else if (session && isEvent(data, grants)) {
-      result = session.execute(data);
-    } else {
+    try {
+      if (!session && isRun(data)) {
+        grants = data.config.permissions;
+        if (data.config.canvases?.length) {
+          const surfaces = data.config.canvases.map(({ width, height }) => new OffscreenCanvas(width, height));
+          painter = createPainter(surfaces, data.images ?? {});
+        }
+        session = createSession(engine, data);
+        result = session.execute();
+      } else if (session && isEvent(data, grants)) {
+        result = session.execute(data);
+      } else {
+        throw new Error("Invalid message");
+      }
+      if (result.type === "complete" && result.draw) {
+        if (!painter) throw new Error("No canvas");
+        if (!("name" in data && data.name === "dispose")) {
+          const layers = await painter.paint(result.draw);
+          if (layers.length) result.layers = layers;
+        }
+        delete result.draw;
+      }
+    } catch {
       result = { type: "failed", reason: "script" };
     }
     if (result.type === "failed" || data && typeof data === "object" && "name" in data && data.name === "dispose") {
       self.onmessage = null;
+      painter?.close();
       session?.dispose();
     }
     send(result);

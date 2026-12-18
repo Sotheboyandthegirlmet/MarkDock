@@ -4,7 +4,8 @@ import { parseTokens, type ThemeTokens } from "./tokens.ts";
 import { layoutNames, layoutPath, parseLayout, type Layout, type LayoutName } from "./layouts.ts";
 import { compileSystem } from "./system.ts";
 import { parseStartup, type Startup } from "./startupConfig.ts";
-import { validName } from "./sandbox/protocol.ts";
+import { validName, type Permission } from "./sandbox/protocol.ts";
+import { validSize, withinBudget, type CanvasSpec } from "./sandbox/canvasProtocol.ts";
 import type { readScript } from "./sandbox/script.ts";
 
 const tags = new Set(
@@ -67,6 +68,7 @@ type Context = {
   classes: Set<string>;
   ids: Set<string>;
   targets: Set<string>;
+  canvases: CanvasSpec[];
   assets: Assets;
   props: Map<Element, NativeProps>;
 };
@@ -84,14 +86,30 @@ function fragment(html: string, context: Context, component?: ComponentName) {
     if (component === "category" || component === "bookmark" || component === "states/empty-group")
       requireValid(!el.hasAttribute("id") && !["audio", "video"].includes(tag), "循环模板不允许 id 或播放器");
     const button = context.apiVersion === 3 && tag === "ls-button";
-    const allowed = button || (component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion >= 2 && pageSlots.has(tag)));
+    if (context.apiVersion === 3) requireValid(!el.hasAttribute("data-theme-canvas"), "画布标记由 ls-canvas 生成");
+    const canvas = context.apiVersion === 3 && !component && tag === "ls-canvas";
+    if (canvas) {
+      const name = el.getAttribute("name");
+      const width = el.getAttribute("width") ?? "300";
+      const height = el.getAttribute("height") ?? "150";
+      requireValid(validName(name) && !context.canvases.some(item => item.name === name), "画布需要唯一的有效名称");
+      requireValid(!el.childNodes.length && !el.closest(controls + ",ls-if,ls-categories,ls-groups,summary"),
+        "ls-canvas 应为空，且只能放在首页的非循环、非条件、非交互区域");
+      const spec = { name, width: Number(width), height: Number(height) };
+      requireValid(/^[1-9]\d{0,3}$/.test(width) && /^[1-9]\d{0,3}$/.test(height) && validSize(spec), "画布宽高应为 1–4096 的整数");
+      context.canvases.push(spec);
+      requireValid(withinBudget(context.canvases), "画布最多 4 个，总像素不能超过 4194304");
+      context.props.set(el, { width: spec.width, height: spec.height });
+    }
+    const allowed = canvas || button || (component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion >= 2 && pageSlots.has(tag)));
     if (context.apiVersion >= 2 && !allowed) {
       context.props.set(el, nativeProps(el, tags.has(tag), context.assets, context.ids));
     } else {
       requireValid((tags.has(tag) || allowed) && !el.closest("svg"), "不支持的标签：" + tag);
       for (const attr of el.attributes)
         requireValid(
-          attr.name === "class" || (attr.name === "name" && (button || ["ls-action", "ls-if", "ls-icon", "ls-command", "ls-menu-items"].includes(tag))),
+          attr.name === "class" || (canvas && ["width", "height"].includes(attr.name)) ||
+            (attr.name === "name" && (button || canvas || ["ls-action", "ls-if", "ls-icon", "ls-command", "ls-menu-items"].includes(tag))),
           "不支持的属性：" + attr.name,
         );
     }
@@ -208,11 +226,13 @@ function hasSettings(root: DocumentFragment) {
   return Array.from(root.querySelectorAll('ls-action[name="settings"]')).some((el) => !el.closest("ls-if"));
 }
 
-export function parseTemplate(html: string, apiVersion: ThemeVersion, sources: Sources = {}, assets: Assets = {}) {
+export function parseTemplate(html: string, apiVersion: ThemeVersion, sources: Sources = {}, assets: Assets = {},
+  permissions: Permission[] = []) {
   requireValid(isThemeVersion(apiVersion), "不支持的 apiVersion");
   const classes = new Set<string>();
-  const context: Context = { apiVersion, classes, assets, ids: new Set(), targets: new Set(), props: new Map() };
+  const context: Context = { apiVersion, classes, assets, ids: new Set(), targets: new Set(), canvases: [], props: new Map() };
   const root = fragment(html, context);
+  requireValid(!context.canvases.length || permissions.includes("canvas"), "ls-canvas 需要 canvas 脚本权限");
   for (const el of root.querySelectorAll("*")) {
     const tag = el.localName;
     const key = el.getAttribute("name") || "";
@@ -278,11 +298,11 @@ export function parseTemplate(html: string, apiVersion: ThemeVersion, sources: S
   const dock = docks.length > 0;
   requireValid(dock || hasSettings(root), "自定义导航必须提供 settings 操作");
   requireValid(!components.dock || dock, "使用 dock.html 时请保留 ls-dock");
-  return { root, components, layouts, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props };
+  return { root, components, layouts, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props, canvases: context.canvases };
 }
 
 export function restoreTheme(compiled: CompiledTheme, entry?: ReturnType<typeof readScript>) {
-  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
+  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets, entry?.permissions);
   const tokens = parseTokens(compiled.tokens, compiled.apiVersion);
   const systemCSS = compileSystem(compiled.system, compiled.apiVersion, compiled.assets);
   const startup = parseStartup(compiled.startup, compiled.apiVersion, compiled.assets);

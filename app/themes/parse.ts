@@ -134,7 +134,7 @@ export function unpack(bytes: Uint8Array) {
 
 export async function parseTheme(bytes: Uint8Array) {
   const { style, ...compiled } = unpack(bytes);
-  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
+  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets, compiled.permissions);
   const tw = await compile(process.env.MARKDOCK_THEME_CSS! + "\n@tailwind utilities;");
   return { ...compiled, ...template, css: tw.build([...classes]) + "\n" + style };
 }

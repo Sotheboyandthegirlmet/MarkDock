@@ -139,7 +139,7 @@ v2 还支持[原生标签与本地媒体](docs/THEME.md#原生标签与本地媒
 
 浏览器会缓存主题模板、编译好的 CSS 和包内资源。再次打开时，缓存命中即可跳过整包解压和 Tailwind 编译，像素背包也无需重复下载。编译规则变化或编译结果损坏时，系统会从原始 ZIP 重新生成缓存。书签内容、权限和时间等动态数据仍在每次打开时更新。
 
-使用 `"apiVersion": 3` 可选用 [JavaScript 沙盒与 MarkDock API](docs/THEME.md#javascript-沙盒)。`theme.js` 在独立 Worker 的 QuickJS WASM 中运行，可订阅事件、维护状态、更新声明的文本和 CSS 变量，按权限使用主题独立存储和可见书签统计。外观设置中的「启用主题脚本」可单独关闭脚本。停用或脚本异常时保留静态导航。v1、v2 和无脚本主题不加载引擎。
+使用 `"apiVersion": 3` 可选用 [JavaScript 沙盒与 MarkDock API](docs/THEME.md#javascript-沙盒)。`theme.js` 在独立 Worker 的 QuickJS WASM 中运行，可订阅事件、维护状态、更新声明的文本和 CSS 变量，按权限使用主题独立存储和可见书签统计。通过 [Canvas 2D 绘图](docs/THEME.md#canvas-2d-绘图) 可在多层画布上绘制图形、文字和包内图片，按帧播放动画并响应鼠标和触屏。外观设置中的「启用主题脚本」可单独关闭脚本。停用或脚本异常时保留静态导航。v1、v2 和无脚本主题不加载引擎。
 
 主题包保存在当前浏览器，最多保留最近应用的一份自定义包。预览使用真实书签，**取消预览不会撤销对书签的修改**。请只导入可信主题。所有版本都禁止内联脚本、事件属性和外部资源。
 
@@ -209,7 +209,7 @@ npm test
 
 集成测试使用临时数据库和本地模拟图标服务。主题测试会核对示例包和源码，并检查模板限制。
 
-构建后运行 `npm run test:sandbox` 可额外验证浏览器中的 Worker、脚本降级与缓存恢复。该测试按 Dockerfile 的目录结构启动临时 standalone 服务，限制页面仅请求本站。默认使用已安装的 Chrome，使用 Edge 时设置环境变量 `MARKDOCK_BROWSER=msedge`。CI 会构建临时 Docker 镜像，在容器中运行同一套浏览器测试。
+构建后运行 `npm run test:sandbox` 可额外验证浏览器中的 Worker、画布绘制、脚本降级与缓存恢复。该测试按 Dockerfile 的目录结构启动临时 standalone 服务，限制页面仅请求本站。默认使用已安装的 Chrome，使用 Edge 时设置环境变量 `MARKDOCK_BROWSER=msedge`。CI 会构建临时 Docker 镜像，在容器中运行同一套浏览器测试。
 
 ## 发布镜像
 

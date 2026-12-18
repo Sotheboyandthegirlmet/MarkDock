@@ -1,5 +1,6 @@
 import type { Theme } from "../template.ts";
 import { maxLogs, type Appearance, type Config, type Stats } from "./protocol.ts";
+import { canvasEvents, imagePath, type CanvasPointer } from "./canvasProtocol.ts";
 import { runScript } from "./runtime.ts";
 import { scriptStorage } from "./storage.ts";
 import type { ScriptView } from "./view.ts";
@@ -23,6 +24,7 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
   if (permissions.includes("appearance")) config.appearance = initial.appearance;
   if (permissions.includes("bookmarks")) config.bookmarks = initial.bookmarks;
   if (permissions.includes("events")) config.viewport = viewport();
+  if (permissions.includes("canvas")) config.canvases = theme.canvases;
 
   let storage: ReturnType<typeof scriptStorage> | undefined;
   let runtime: ReturnType<typeof runScript> | undefined;
@@ -31,6 +33,8 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
   let logCount = 0;
   let frame = 0;
   let resized = false;
+  let lastFrame = -Infinity;
+  let movement: CanvasPointer | undefined;
   let pointer: { clientX: number; clientY: number } | undefined;
   let watch: string[] = [];
   let timer: number | undefined;
@@ -60,11 +64,21 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
     timer = window.setTimeout(tick, 1000 - now % 1000);
   }
   function schedule() {
-    if (frame || document.hidden) return;
-    frame = requestAnimationFrame(() => {
+    if (frame || stopped || document.hidden) return;
+    frame = requestAnimationFrame(time => {
       frame = 0;
       if (resized) runtime?.send({ name: "viewport", value: viewport() });
       resized = false;
+      if (movement) {
+        runtime?.send({ name: "canvas", value: movement });
+        movement = undefined;
+      }
+      if (watch.includes("frame")) {
+        if (time - lastFrame >= 1000 / 30 - 0.5) {
+          lastFrame = time;
+          runtime?.send({ name: "frame", value: time });
+        } else schedule();
+      }
       if (!pointer) return;
       const { clientX, clientY } = pointer;
       pointer = undefined;
@@ -88,13 +102,57 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
     return;
   }
 
-  runtime = runScript(theme.script!, config, (result) => {
+  const elements: HTMLImageElement[] = [];
+  signal.addEventListener("abort", () => {
+    for (const element of elements) element.removeAttribute("src");
+  });
+  const images: Record<string, string> = {};
+  if (config.canvases?.length) {
+    for (const [path, data] of Object.entries(theme.assets))
+      if (imagePath(path) && typeof data === "string") images[path] = data;
+    for (const [index, spec] of config.canvases.entries()) {
+      const element = page.querySelector<HTMLImageElement>('img[data-theme-canvas="' + spec.name + '"]');
+      if (!element || typeof OffscreenCanvas === "undefined") {
+        fail("unavailable");
+        return;
+      }
+      elements.push(element);
+      if (!permissions.includes("events")) continue;
+      for (const type of canvasEvents) element.addEventListener(type, event => {
+        const { pointerType, buttons } = event;
+        if (!event.isPrimary || !watch.includes("canvas") || document.hidden ||
+            (pointerType !== "mouse" && pointerType !== "touch" && pointerType !== "pen")) return;
+        const value: CanvasPointer = { index, type, pointerType, buttons,
+          x: event.offsetX * spec.width / Math.max(1, element.clientWidth),
+          y: event.offsetY * spec.height / Math.max(1, element.clientHeight) };
+        if (type === "pointermove") {
+          movement = value;
+          schedule();
+        } else {
+          if (movement) runtime?.send({ name: "canvas", value: movement });
+          movement = undefined;
+          runtime?.send({ name: "canvas", value });
+        }
+      }, { signal, passive: true });
+    }
+  }
+
+  runtime = runScript(theme.script!, config, async (result) => {
     if (stopped) return;
     if (result.type === "failed") return fail(result.reason);
     try {
+      if (result.layers) {
+        await Promise.all(result.layers.map(({ index, image }) => {
+          const element = elements[index];
+          element.src = image;
+          return element.decode();
+        }));
+        if (stopped) return;
+      }
       view.apply(page, result.changes);
     } catch {
-      return fail("script");
+      if (!stopped) fail("script");
+      return;
     }
     try {
       if (result.storage !== undefined) storage!.update(result.storage);
@@ -109,8 +167,9 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
       ready(true);
     }
     watch = result.watch;
+    if (watch.includes("frame")) schedule();
     if (watch.includes("time") && timer === undefined && !document.hidden) tick();
-  });
+  }, elements.length ? images : undefined);
   if (permissions.includes("events")) {
     win.addEventListener("resize", resize, { signal });
     win.addEventListener("scroll", resize, { signal, passive: true });
@@ -126,6 +185,7 @@ export function mountScript(page: HTMLElement, theme: Theme, view: ScriptView, i
     cancelAnimationFrame(frame);
     frame = 0;
     pointer = undefined;
+    movement = undefined;
     runtime?.send({ name: document.hidden ? "suspend" : "resume" });
     if (!document.hidden && permissions.includes("events")) {
       resize();

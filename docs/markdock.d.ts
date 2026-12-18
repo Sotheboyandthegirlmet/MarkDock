@@ -27,6 +27,80 @@ interface Subscription {
   off<K extends string>(name: K, callback: Listener<K>): void;
 }
 
+export type CanvasPointer = {
+  type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "pointerleave";
+  pointerType: "mouse" | "pen" | "touch";
+  x: number;
+  y: number;
+  buttons: number;
+};
+export interface ThemeGradient {
+  addColorStop(offset: number, color: string): void;
+}
+export type ThemeCanvas<P extends Permission> = {
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  getContext(kind: "2d"): ThemeContext2D<P>;
+} & ("events" extends P ? {
+  on(type: CanvasPointer["type"], fn: (event: CanvasPointer) => unknown): Unsubscribe;
+} : {});
+
+type ImagePath = `assets/${string}.${"png" | "jpg" | "jpeg" | "webp"}`;
+export interface ThemeContext2D<P extends Permission> {
+  readonly canvas: ThemeCanvas<P>;
+  fillStyle: string | ThemeGradient;
+  strokeStyle: string | ThemeGradient;
+  globalAlpha: number;
+  lineWidth: number;
+  lineCap: "butt" | "round" | "square";
+  lineJoin: "round" | "bevel" | "miter";
+  shadowColor: string;
+  shadowBlur: number;
+  shadowOffsetX: number;
+  shadowOffsetY: number;
+  font: string;
+  textAlign: "left" | "center" | "right" | "start" | "end";
+  textBaseline: "top" | "hanging" | "middle" | "alphabetic" | "ideographic" | "bottom";
+  imageSmoothingEnabled: boolean;
+  save(): void;
+  restore(): void;
+  clearRect(x: number, y: number, width: number, height: number): void;
+  fillRect(x: number, y: number, width: number, height: number): void;
+  strokeRect(x: number, y: number, width: number, height: number): void;
+  beginPath(): void;
+  closePath(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  quadraticCurveTo(cx: number, cy: number, x: number, y: number): void;
+  bezierCurveTo(cx1: number, cy1: number, cx2: number, cy2: number, x: number, y: number): void;
+  arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void;
+  arc(x: number, y: number, radius: number, start: number, end: number, counterclockwise?: boolean): void;
+  ellipse(x: number, y: number, rx: number, ry: number, rotation: number, start: number, end: number, counterclockwise?: boolean): void;
+  rect(x: number, y: number, width: number, height: number): void;
+  fill(): void;
+  stroke(): void;
+  translate(x: number, y: number): void;
+  rotate(angle: number): void;
+  scale(x: number, y: number): void;
+  transform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  resetTransform(): void;
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): ThemeGradient;
+  createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): ThemeGradient;
+  fillText(text: string, x: number, y: number, maxWidth?: number): void;
+  strokeText(text: string, x: number, y: number, maxWidth?: number): void;
+  drawImage(path: ImagePath, x: number, y: number): void;
+  drawImage(path: ImagePath, x: number, y: number, w: number, h: number): void;
+  drawImage(path: ImagePath, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number): void;
+}
+
+/** Available in theme.js only with the canvas permission. */
+declare global {
+  function requestAnimationFrame(callback: (time: number) => unknown): number;
+  function cancelAnimationFrame(id: number): void;
+}
+
 interface Features {
   events: { viewport: Viewport };
   appearance: { appearance: Appearance };
@@ -58,7 +132,7 @@ interface Features {
   };
 }
 
-export type Permission = keyof Features;
+export type Permission = keyof Features | "canvas";
 
 /** Use the literal union from script.permissions. Omitted permissions expose only the base API. */
 export type MarkDockAPI<P extends Permission = never> = Subscription & {
@@ -72,4 +146,5 @@ export type MarkDockAPI<P extends Permission = never> = Subscription & {
   & ("appearance" extends P ? Features["appearance"] : {})
   & ("bookmarks" extends P ? Features["bookmarks"] : {})
   & ("storage" extends P ? Features["storage"] : {})
+  & ("canvas" extends P ? { canvas: { get(name: string): ThemeCanvas<P> | undefined } } : {})
   & ("ui" extends P ? Features["ui"] : {});

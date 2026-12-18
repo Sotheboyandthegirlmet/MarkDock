@@ -757,10 +757,66 @@ on("action:reset", () => save(0))
 | `ui` | `ui.setText(id, text)` 只输出文本，别名为 `text.set`。`ui.addClass(id, name)`、`removeClass`、`toggle(id, name, enabled)` 更新普通类，保留 `ls-` 和 `md-` 前缀。 |
 | `ui` | `style.set("--theme-x", 10)` 设置主题根变量，`ui.setStyle(id, "--theme-x", 10)` 设置元素变量。仅接受 `--theme-` 前缀和简单值，如数字、百分比、十六进制颜色或长度。传入 `null` 移除覆盖。复杂表达式放到样式表中。 |
 | `appearance` | `MarkDock.appearance` 和 `appearance` 事件提供用户偏好 `dark accent layout`。 |
+| `canvas` | [Canvas 2D 绘图](#canvas-2d-绘图)、包内图片和动画帧。画布指针事件还需 `events`。 |
 | `bookmarks` | `bookmarks.count()` 和 `bookmarks.categories()` 返回当前权限下的数量。`bookmarks.stats()` 和 `bookmarks` 事件提供 `bookmarks categories starred pinned` 四个总数，不受搜索影响。不提供名称、网址、分类明细、搜索词或写操作。 |
 | `storage` | `storage.get(key)`、`set(key, value)`、`remove(key)`、`clear()` 同步读写本主题的 JSON 副本，缺失值为 `undefined`。每批成功后由宿主保存。最多 128 个键、256 KiB UTF-8 JSON，每秒最多 10 批写入。 |
 
-状态、存储、按钮、元素、自定义事件及普通类名使用小写字母开头的 1–48 位小写字母、数字和连字符。用唯一的 `data-theme-id` 标记只含文本的普通元素，例如 `span`、`p`、`div`。按钮和目标可放在首页、搜索、导航、空状态、无结果、无星标、加载模板中，不能放在循环、系统操作或菜单中。脚本无法访问 DOM、宿主表单、浏览器存储、网络或后端接口。目前不支持定时器、Canvas 和模块加载。
+状态、存储、按钮、元素、自定义事件及普通类名使用小写字母开头的 1–48 位小写字母、数字和连字符。用唯一的 `data-theme-id` 标记只含文本的普通元素，例如 `span`、`p`、`div`。按钮和目标可放在首页、搜索、导航、空状态、无结果、无星标、加载模板中，不能放在循环、系统操作或菜单中。脚本无法访问 DOM、宿主表单、浏览器存储、网络或后端接口。目前不支持定时器和模块加载。
+
+### Canvas 2D 绘图
+
+在 v3 清单的 `script.permissions` 中加入 `"canvas"`。需要鼠标、触控笔或触摸时再加入 `"events"`。在 `index.html` 放置空标签，用 `style.css` 控制显示大小，例如 `.sky { display: block; width: 100%; height: auto }`。纯背景层可以加 `pointer-events: none`，避免挡住操作。
+
+```html
+<ls-canvas name="sky" class="sky" width="960" height="240"></ls-canvas>
+```
+
+下面的 `theme.js` 只运行 3 秒。按下画布可以移动光点并重新播放。
+
+```js
+const sky = MarkDock.canvas.get("sky")
+const ctx = sky.getContext("2d")
+let x = sky.width / 2, y = sky.height / 2
+let start, frame
+function draw(time) {
+  start ??= time
+  const t = (time - start) / 1000
+  ctx.clearRect(0, 0, sky.width, sky.height)
+  ctx.fillStyle = "#247c72"
+  ctx.beginPath()
+  ctx.arc(x, y, 15 + 5 * Math.cos(t * Math.PI * 2), 0, Math.PI * 2)
+  ctx.fill()
+  if (t < 3) frame = requestAnimationFrame(draw)
+}
+frame = requestAnimationFrame(draw)
+sky.on?.("pointerdown", point => {
+  cancelAnimationFrame(frame)
+  x = point.x
+  y = point.y
+  start = undefined
+  frame = requestAnimationFrame(draw)
+})
+```
+
+- 画布仅放在首页固定区域，不能放入条件、循环、按钮或组件模板。名称遵守脚本键名规则，全页唯一。`data-theme-canvas` 由系统生成。宽高是只读的绘图像素数，默认 300 × 150。CSS 可以单独缩放显示尺寸。多层场景可在同一容器内叠放不同名称的画布。
+- `MarkDock.canvas.get(name)` 找不到时返回 `undefined`。每个画布有独立的 `getContext("2d")`，其他类型返回 `null`。像素、路径和样式会跨帧保留。每条新路径都应从 `beginPath()` 开始。
+- `requestAnimationFrame(fn)` 返回可取消的编号，回调接收以毫秒为单位的帧时间。一次请求只执行一次，继续播放需再次请求。宿主按约 30 帧/秒封顶，隐藏时暂停。恢复后时间可能跳变，物理动画应限制步长。每次最多等待 32 个回调。
+- 声明 `events` 后可用 `canvas.on(type, fn)`，返回退订函数。支持 `pointerdown`、`pointermove`、`pointerup`、`pointercancel`、`pointerleave`。只发送主指针的 `type pointerType buttons x y`，其中 `x y` 使用画布绘图坐标。移动按帧合并。给画布加留白或边框时建议装进外层容器。
+
+| 2D 接口 | 支持范围 |
+|---|---|
+| 形状与路径 | `clearRect fillRect strokeRect beginPath closePath moveTo lineTo rect arc arcTo ellipse quadraticCurveTo bezierCurveTo fill stroke`，角度用弧度 |
+| 样式 | `fillStyle strokeStyle globalAlpha lineWidth lineCap lineJoin shadowColor shadowBlur shadowOffsetX shadowOffsetY`。颜色使用十六进制、英文颜色名或常规 RGB、HSL 数字形式。线宽 0.001–256，阴影模糊 0–32，偏移 ±256 |
+| 渐变 | `createLinearGradient`、`createRadialGradient`，用 `addColorStop(位置, 颜色)` 添加最多 16 个色标。位置 0–1。先配色再赋给填充或描边样式，修改后重新赋值 |
+| 状态与变换 | `save restore translate rotate scale transform setTransform resetTransform`。栈深 16，变换矩阵前四项绝对值不超过 128，平移分量不超过 65536 |
+| 文字 | `fillText strokeText font textAlign textBaseline`。每次最多 256 个 UTF-16 码元。使用系统字体，字号 1–256px，例如 `bold 18px sans-serif` |
+| 图片 | `drawImage` 的第一个参数是包内 PNG、JPEG 或静态 WebP 路径。支持原尺寸、缩放与裁切三种形式。例如 `ctx.drawImage("assets/bird.png", i * 32, 0, 32, 32, x, y, 64, 64)` 可播放精灵图。像素风可设 `imageSmoothingEnabled = false` |
+
+绘制由独立 Worker 中的 OffscreenCanvas 执行。禁脚本 iframe 用带有 `data-theme-canvas` 的 `img` 显示更新过的 PNG 图层，请用画布的类名设置样式。每次更新都需要编码和解码。建议把静态背景与动画分层，缩小频繁更新的图层，避免全屏重绘。脚本只提交白名单指令，不能读取像素、导出画布、获取真实上下文或请求外部图片。浏览器缺少离屏画布能力、脚本关闭或异常时移除画布，请保留静态背景和导航。
+
+- 最多 4 张画布，单边 1–4096，合计最多 4,194,304 像素。图片按首次使用解码，每个会话最多 16 张，单边不超过 4096，另有合计 4,194,304 像素的解码额度。
+- 一次初始化或事件的所有画布合计最多 1024 条指令（含属性赋值），其中实际绘制或清除最多 256 次。数值参数范围 ±32768，半径不能为负。单条路径最多 1024 段，重复填充、描边累计最多 4096 段。矩形和图片按缩放面积估算，每批最多 33,554,432 像素。
+- 对照 [完整类型声明](markdock.d.ts) 使用支持的接口。它们是 Canvas 2D 的子集，不能把原生 DOM 或图形库直接传给脚本。
 
 ### 预览与资源限制
 

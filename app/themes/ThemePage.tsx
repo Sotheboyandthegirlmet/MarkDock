@@ -182,7 +182,8 @@ export default function ThemePage(props: Props) {
   const { scriptsEnabled, reportScript } = props;
   const view = useMemo(createScriptView, [theme, body, scriptsEnabled]);
   const controller = useRef<ReturnType<typeof mountScript>>(undefined);
-  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState<{ view: ScriptView; active: boolean }>();
+  const ready = status?.view === view && status.active;
   const snapshot = {
     preview: props.preview,
     appearance: { dark, accent: props.accent, layout: actions.layout },
@@ -190,9 +191,9 @@ export default function ThemePage(props: Props) {
   };
   useLayoutEffect(() => {
     reportScript("");
-    setReady(false);
+    setStatus(undefined);
     if (!page.current || !body || !scriptsEnabled || theme.apiVersion !== 3 || !theme.script) return;
-    controller.current = mountScript(page.current, theme, view, snapshot, reportScript, setReady);
+    controller.current = mountScript(page.current, theme, view, snapshot, reportScript, active => setStatus({ view, active }));
     return () => {
       controller.current?.stop();
       controller.current = undefined;
@@ -285,6 +286,10 @@ export default function ThemePage(props: Props) {
       const attributes = theme.props.get(el);
       const tag = el.localName;
       switch (tag) {
+        case "ls-canvas":
+          if (!scriptsEnabled || !theme.script || (status?.view === view && !status.active)) return null;
+          return <img key={i} className={className} data-theme-canvas={name}
+            alt="" aria-hidden="true" draggable={false} {...attributes} />;
         case "ls-button":
           return <button type="button" key={i} className={className} data-theme-action={name}
             disabled={!ready || !theme.permissions.includes("events")}

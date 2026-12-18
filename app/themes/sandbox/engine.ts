@@ -64,7 +64,7 @@ export function createSession(engine: QuickJSWASMModule, run: Run) {
         const length = vm.getProp(packet, "length").consume((value) => vm.getNumber(value));
         if (length > 3 * storageBytes) throw new Error();
         const data: unknown = JSON.parse(vm.getString(packet));
-        if (!isReply(data, run.config.permissions) || data.type !== "complete" || expired()) throw new Error();
+        if (!isReply(data, run.config.permissions, { commands: run.config.canvases }) || data.type !== "complete" || expired()) throw new Error();
         return data;
       });
     } catch {

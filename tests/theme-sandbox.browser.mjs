@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+import sharp from "sharp";
 import { chromium } from "playwright-core";
 import { strToU8, unzipSync, zipSync } from "fflate";
 
@@ -200,6 +201,125 @@ test("主题 API 在真实 Worker 中更新页面，预览隔离，停用、重�
   assert.equal(await value.innerText(), "静态");
   assert.ok(await button.isDisabled());
   await frame.locator(".ls-open").first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("离屏画布绘制真实像素，按帧暂停恢复，指针按 CSS 比例换算，停用与异常移除画布", async (t) => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ hasTouch: true });
+  page.setDefaultTimeout(8000);
+  const errors = [], external = [], workers = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("worker", worker => workers.push(worker));
+  await page.context().route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    external.push(url.href);
+    return route.abort();
+  });
+  const frame = page.frameLocator("iframe.themeFrame");
+  const settings = '[data-action="settings"]';
+  const toggle = page.getByLabel("启用主题脚本");
+  const sky = frame.locator('[data-theme-canvas="sky"]');
+  const lake = frame.locator('[data-theme-canvas="lake"]');
+  const root = frame.locator(".ls-page");
+  const wait = selector => frame.locator(".ls-page" + selector).waitFor();
+  const file = theme(`
+    const sky = MarkDock.canvas.get("sky");
+    const ctx = sky.getContext("2d");
+    const lake = MarkDock.canvas.get("lake").getContext("2d");
+    const gradient = ctx.createRadialGradient(20, 20, 0, 20, 20, 25);
+    gradient.addColorStop(0, "#ff0000");
+    gradient.addColorStop(1, "#ff0000");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 80, 40);
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillStyle = "#fff";
+    ctx.fillText("Hi", 40, 14);
+    ctx.save();
+    ctx.translate(15,12);
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.quadraticCurveTo(3,5,10,0); ctx.stroke();
+    ctx.restore();
+    lake.drawImage("assets/star.png", 0, 0, 20, 20, 0, 0, 20, 20);
+    let frames = 0;
+    function draw(time) {
+      lake.fillStyle = "#00ff00";
+      lake.fillRect(22, 0, 10, 10);
+      MarkDock.state.set("frames", ++frames);
+      if (frames === 3) MarkDock.state.set("animated", true);
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+    sky.on("pointerdown", e => MarkDock.state.set("point", [e.pointerType, Math.round(e.x), Math.round(e.y)].join("-")));
+    MarkDock.on("suspend", () => MarkDock.state.set("hidden", true));
+    MarkDock.on("resume", () => MarkDock.state.set("hidden", false));
+    MarkDock.on("action:fail", () => ctx.drawImage("assets/missing.png",0,0));
+  `, ["canvas", "events"], `
+    <div style="padding:36px">
+      <ls-canvas name="sky" width="80" height="40" class="w-40 h-20"></ls-canvas>
+      <ls-canvas name="lake" width="32" height="20"></ls-canvas>
+      <ls-button name="fail">绘图失败</ls-button>
+    </div>`);
+  await page.goto(origin);
+  await page.locator(settings).click();
+  await page.getByLabel("导入主题 ZIP").setInputFiles(file);
+  await wait("[data-theme-animated]");
+  // Pixel readback from an offscreen surface alone cannot prove the iframe displays it.
+  const pixel = async (layer, x, y) => Array.from(await sharp(await layer.screenshot())
+    .extract({ left: x, top: y, width: 1, height: 1 }).ensureAlpha().raw().toBuffer());
+  assert.deepEqual(await pixel(sky, 2, 2), [255, 0, 0, 255]);
+  assert.deepEqual(await pixel(lake, 25, 2), [0, 255, 0, 255]);
+  assert.ok(await lake.evaluate(node => {
+    const ctx = node.ownerDocument.createElement("canvas").getContext("2d");
+    ctx.drawImage(node, 0, 0);
+    return ctx.getImageData(0, 0, 20, 20).data.some(n => n > 0);
+  }));
+  assert.equal(await page.locator("iframe.themeFrame").getAttribute("sandbox"), "allow-same-origin");
+  await sky.evaluate(node => { node.style.width = "160px"; node.style.height = "80px"; });
+  await sky.click({ position: { x: 50, y: 40 } });
+  await wait('[data-theme-point="mouse-25-20"]');
+  await sky.tap({ position: { x: 60, y: 20 } });
+  await wait('[data-theme-point="touch-30-10"]');
+  const visibility = hidden => page.evaluate(hidden => {
+    Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await visibility(true);
+  await wait('[data-theme-hidden="true"]');
+  const paused = await root.getAttribute("data-theme-frames");
+  await delay(150);
+  assert.equal(await root.getAttribute("data-theme-frames"), paused);
+  await visibility(false);
+  await wait('[data-theme-hidden="false"]:not([data-theme-frames="' + paused + '"])');
+  await page.getByText("应用主题", { exact: true }).click();
+  await page.locator(".previewBar").waitFor({ state: "detached" });
+  assert.equal(workers.length, 1);
+  await page.reload();
+  await wait("[data-theme-animated]");
+  assert.deepEqual(await pixel(sky, 2, 2), [255, 0, 0, 255]);
+  await frame.locator(settings).click();
+  await page.getByText(/画布绘图与动画/).waitFor();
+  await toggle.uncheck();
+  await sky.waitFor({ state: "detached" });
+  await toggle.check();
+  await wait("[data-theme-animated]");
+  await page.mouse.click(8, 8);
+  await frame.locator('[data-theme-action="fail"]').click();
+  await sky.waitFor({ state: "detached" });
+  assert.equal(await root.getAttribute("data-theme-frames"), null);
+  await frame.locator("input").first().fill("GitHub");
+  await frame.locator(".ls-open").first().waitFor();
+  const count = workers.length;
+  await page.addInitScript(() => { window.OffscreenCanvas = undefined; });
+  await page.reload();
+  await frame.locator(".ls-open").first().waitFor();
+  await frame.locator(settings).click();
+  await page.getByRole("alert").filter({ hasText: /无法启动/ }).waitFor();
+  assert.equal(await sky.count(), 0);
+  assert.equal(workers.length, count);
+  assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
 });
 

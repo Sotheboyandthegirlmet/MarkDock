@@ -1231,7 +1231,7 @@ export default function Navigation({ initial }: { initial: Board }) {
                     {theme?.script && !!theme.permissions.length && (
                       <small>脚本权限 · {theme.permissions.map((name) => ({
                         events: "交互与时间", ui: "主题元素", storage: "独立存储",
-                        bookmarks: "书签统计", appearance: "外观",
+                        bookmarks: "书签统计", appearance: "外观", canvas: "画布绘图与动画",
                       })[name]).join("、")}</small>
                     )}
                     {themes.issue && <p role="alert">{themes.issue}</p>}

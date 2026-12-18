@@ -2,8 +2,10 @@ import {
   eventMs, executionMs, isEvent, isReply, isRun, type Config, type Result, type Run, type ThemeEvent,
 } from "./protocol.ts";
 
-export function runScript(source: string, config: Config, onResult: (result: Result) => void) {
+export function runScript(source: string, config: Config, onResult: (result: Result) => void | Promise<void>,
+  images?: Record<string, string>) {
   const run: Run = { type: "run", source, config };
+  if (images) run.images = images;
   const queue: ThemeEvent[] = [];
   let worker: Worker | undefined;
   let timer: ReturnType<typeof setTimeout>;
@@ -41,8 +43,14 @@ export function runScript(source: string, config: Config, onResult: (result: Res
   function send(event: ThemeEvent) {
     if (phase === "stopped" || phase === "disposing" || !isEvent(event, config.permissions)) return;
     // Preserve clicks and lifecycle order. Coalesce bursts of pointer, resize and data updates.
-    if (event.name !== "action" && event.name !== "suspend" && event.name !== "resume") {
-      const index = queue.findIndex((item) => item.name === event.name);
+    if (event.name === "suspend") {
+      const pending = queue.findIndex(item => item.name === "frame");
+      if (pending !== -1) queue.splice(pending, 1);
+    }
+    if (event.name === "canvas" ? event.value.type === "pointermove" :
+        event.name !== "action" && event.name !== "suspend" && event.name !== "resume") {
+      const index = queue.findIndex(item => item.name === event.name &&
+        (item.name !== "canvas" || item.value.type === "pointermove"));
       if (index !== -1) queue.splice(index, 1);
     }
     if (queue.length >= 32) return fail("timeout");
@@ -67,10 +75,10 @@ export function runScript(source: string, config: Config, onResult: (result: Res
       unavailable();
     };
     worker.onmessageerror = unavailable;
-    worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+    worker.onmessage = async ({ data }: MessageEvent<unknown>) => {
       if (phase === "stopped") return;
       if (phase === "disposing") return terminate();
-      if (!isReply(data, config.permissions)) return unavailable();
+      if (!isReply(data, config.permissions, { layers: config.canvases })) return unavailable();
       if (data.type === "failed") return fail(data.reason);
       if (data.type === "ready") {
         if (phase !== "loading") return unavailable();
@@ -79,8 +87,15 @@ export function runScript(source: string, config: Config, onResult: (result: Res
       }
       if (phase !== "busy") return unavailable();
       clearTimeout(timer);
+      // Don't enqueue image decodes faster than the iframe can present them.
+      try {
+        const pending = onResult(data);
+        if (pending instanceof Promise) await pending;
+      } catch {
+        return fail("script");
+      }
+      if (phase !== "busy") return;
       phase = "idle";
-      onResult(data);
       pump();
     };
   } catch {
