@@ -59,12 +59,30 @@ export const canvasSdk = String.raw`
       surfaces.set(spec.name, canvas);
     }
     api.canvas = { get: name => surfaces.get(name) };
+  }
+  if (allowed("ui") || allowed("canvas")) {
     globalThis.requestAnimationFrame = fn => {
       if (typeof fn !== "function" || frames.size >= 32) throw new TypeError("Invalid animation callback");
       frames.set(++frameId, fn);
       return frameId;
     };
     globalThis.cancelAnimationFrame = id => { frames.delete(id) };
+    api.animation = {
+      requestFrame: requestAnimationFrame, cancelFrame: cancelAnimationFrame,
+      tween(duration, update) {
+        if (!Number.isFinite(duration) || duration <= 0 || duration > 60000 || typeof update !== "function")
+          throw new TypeError("Invalid animation");
+        let start, id, stopped = false;
+        const step = async now => {
+          start ??= now;
+          const progress = Math.min(1, (now - start) / duration);
+          await update(progress);
+          if (!stopped && progress < 1) id = requestAnimationFrame(step);
+        };
+        id = requestAnimationFrame(step);
+        return () => { stopped = true; cancelAnimationFrame(id) };
+      }
+    };
   }
   async function animate(time) {
     // A callback may cancel a sibling. Newly registered callbacks wait for the next frame.

@@ -1,6 +1,6 @@
 import variant from "@jitl/quickjs-singlefile-browser-release-sync";
 import { newQuickJSWASMModuleFromVariant, Scope, type QuickJSHandle, type QuickJSWASMModule } from "quickjs-emscripten-core";
-import { eventMs, executionMs, isReply, storageBytes, type Result, type Run, type ThemeEvent } from "./protocol.ts";
+import { eventMs, executionMs, isReply, memoryLimit, modulePath, storageBytes, type Result, type Run, type ThemeEvent } from "./protocol.ts";
 import { sdk } from "./sdk.ts";
 
 export function loadEngine() {
@@ -14,11 +14,24 @@ export function createSession(engine: QuickJSWASMModule, run: Run) {
   let deadline = performance.now() + executionMs;
   const expired = () => performance.now() >= deadline;
   const runtime = lifetime.manage(engine.newRuntime({
-    memoryLimitBytes: 16 * 1024 * 1024,
+    memoryLimitBytes: memoryLimit,
     maxStackSizeBytes: 256 * 1024,
     interruptHandler: expired,
   }));
   const vm = lifetime.manage(runtime.newContext());
+  const modules = run.modules;
+  if (modules) {
+    runtime.setModuleLoader(path => {
+      if (!modulePath.test(path) || !Object.hasOwn(modules, path)) throw new Error("Unknown theme module");
+      return modules[path];
+    }, (base, name) => {
+      // The entry can import ./scripts/foo.js. Siblings use ./foo.js.
+      if (!name.startsWith("./")) throw new Error("Expected relative import");
+      const path = (base === "theme.js" ? "" : "scripts/") + name.slice(2);
+      if (!modulePath.test(path) || !Object.hasOwn(modules, path)) throw new Error("Unknown theme module");
+      return path;
+    });
+  }
   let dispatch: QuickJSHandle;
   let flush: QuickJSHandle;
   const dispose = () => lifetime.dispose();
@@ -52,7 +65,7 @@ export function createSession(engine: QuickJSWASMModule, run: Run) {
           const api = call(factory.value, run.config);
           dispatch = lifetime.manage(vm.getProp(api, "dispatch"));
           flush = lifetime.manage(vm.getProp(api, "flush"));
-          const result = scope.manage(vm.evalCode(run.source, "theme.js", { type: "global" }));
+          const result = scope.manage(vm.evalCode(run.source, "theme.js", { type: modules ? "module" : "global" }));
           if (result.error) throw new Error();
           settle(result.value);
         }
@@ -71,5 +84,9 @@ export function createSession(engine: QuickJSWASMModule, run: Run) {
       return { type: "failed", reason: expired() ? "timeout" : "script" };
     }
   }
-  return { execute, dispose };
+  function memory() {
+    return runtime.computeMemoryUsage().consume(usage =>
+      vm.getProp(usage, "memory_used_size").consume(size => vm.getNumber(size)));
+  }
+  return { execute, dispose, memory };
 }

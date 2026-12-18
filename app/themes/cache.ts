@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { restoreTheme, type CompiledTheme, type Theme } from "./template.ts";
 import { maxPackage, maxZip } from "./assets.ts";
 import { themeDB } from "./startup.ts";
@@ -66,8 +68,13 @@ function checksum(value: string | Uint8Array, hash = 2166136261) {
   return hash >>> 0;
 }
 
-function sourceKey(bytes: Uint8Array) {
-  return "idb:" + bytes.length + ":" + checksum(bytes);
+export const packageId = (bytes: Uint8Array) => bytesToHex(sha256(bytes));
+
+function sourceKey(bytes: Uint8Array, previous?: string) {
+  // Previously installed ZIPs use the original length/checksum key. New library
+  // entries share the content identity used by the server and theme settings.
+  if (previous && /^idb:\d+:\d+$/.test(previous)) return "idb:" + bytes.length + ":" + checksum(bytes);
+  return "idb:" + packageId(bytes);
 }
 
 function outputChecksum({ apiVersion, name, html, css, pixelChrome, background, startup, tokens, system, sources, assets }: CompiledTheme) {
@@ -122,7 +129,7 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
   if (
     entry?.bytes instanceof Uint8Array &&
     entry.bytes.length <= maxPackage &&
-    entry.source === sourceKey(entry.bytes) &&
+    entry.source === sourceKey(entry.bytes, entry.source) &&
     (pixel ? entry.pixelVersion === pixelVersion : entry.source === key) &&
     (!bytes || bytes.every((value, i) => entry.bytes[i] === value))
   ) {
@@ -146,7 +153,7 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
   const theme = await parseTheme(zip);
   signal?.throwIfAborted();
   const result = { theme, bytes: zip, key, cached: false };
-  // New imports are staged only in memory until Apply. Existing entries can be refreshed.
+  // The library decides where to store new imports. Never persist a private download here.
   if (pixel || input === key) void write(result).catch(() => {});
   return result;
 }

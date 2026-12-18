@@ -756,12 +756,76 @@ on("action:reset", () => save(0))
 | `events` | `pointermove` 带有主题视口内的归一化坐标 `x y`（0–1）和像素坐标 `clientX clientY`。`MarkDock.viewport` 和 `viewport` 事件提供 `width height scrollY`。指针和视口变化按帧合并。`time` 在订阅后和每秒发送毫秒时间戳，隐藏时暂停。 |
 | `ui` | `ui.setText(id, text)` 只输出文本，别名为 `text.set`。`ui.addClass(id, name)`、`removeClass`、`toggle(id, name, enabled)` 更新普通类，保留 `ls-` 和 `md-` 前缀。 |
 | `ui` | `style.set("--theme-x", 10)` 设置主题根变量，`ui.setStyle(id, "--theme-x", 10)` 设置元素变量。仅接受 `--theme-` 前缀和简单值，如数字、百分比、十六进制颜色或长度。传入 `null` 移除覆盖。复杂表达式放到样式表中。 |
+| `events` | `MarkDock.timer` 和全局 `setTimeout`、`setInterval`、`clearTimeout`、`clearInterval`。 |
+| `ui` | `ui.create(parent, id, tag, text)` 与 `ui.remove(id)`。动态按钮还需 `events`。 |
+| `ui` 或 `canvas` | `MarkDock.animation`、`requestAnimationFrame` 和 `cancelAnimationFrame`。 |
+| `media` | `MarkDock.audio`、`MarkDock.video` 控制包内播放器。播放还需 `events` 和用户操作。 |
 | `appearance` | `MarkDock.appearance` 和 `appearance` 事件提供用户偏好 `dark accent layout`。 |
 | `canvas` | [Canvas 2D 绘图](#canvas-2d-绘图)、包内图片和动画帧。画布指针事件还需 `events`。 |
 | `bookmarks` | `bookmarks.count()` 和 `bookmarks.categories()` 返回当前权限下的数量。`bookmarks.stats()` 和 `bookmarks` 事件提供 `bookmarks categories starred pinned` 四个总数，不受搜索影响。不提供名称、网址、分类明细、搜索词或写操作。 |
 | `storage` | `storage.get(key)`、`set(key, value)`、`remove(key)`、`clear()` 同步读写本主题的 JSON 副本，缺失值为 `undefined`。每批成功后由宿主保存。最多 128 个键、256 KiB UTF-8 JSON，每秒最多 10 批写入。 |
 
-状态、存储、按钮、元素、自定义事件及普通类名使用小写字母开头的 1–48 位小写字母、数字和连字符。用唯一的 `data-theme-id` 标记只含文本的普通元素，例如 `span`、`p`、`div`。按钮和目标可放在首页、搜索、导航、空状态、无结果、无星标、加载模板中，不能放在循环、系统操作或菜单中。脚本无法访问 DOM、宿主表单、浏览器存储、网络或后端接口。目前不支持定时器和模块加载。
+状态、存储、按钮、元素、自定义事件及普通类名使用小写字母开头的 1–48 位小写字母、数字和连字符。用唯一的 `data-theme-id` 标记只含文本的普通元素，例如 `span`、`p`、`div`。按钮和目标可放在首页、搜索、导航、空状态、无结果、无星标、加载模板中，不能放在循环、系统操作或菜单中。脚本无法访问 DOM、宿主表单、浏览器存储、网络或后端接口。
+
+### 自定义设置与本地模块
+
+在 v3 清单顶层声明 `settings`，用户可在「外观设置 → 主题自定义设置」中调整、恢复默认。系统负责存储，脚本只读，无需申请 `storage`。预览时可从主题的设置入口打开面板，取消会丢弃改动，应用后按完整 ZIP 的 SHA-256 在本机保存。设置与脚本写入的数据分别保存，`storage.clear()` 不会清空用户偏好。
+
+```json
+{
+  "apiVersion": 3,
+  "name": "星光计数",
+  "script": { "entry": "theme.js", "permissions": ["ui", "events"] },
+  "settings": [
+    { "key": "show", "type": "switch", "label": "显示星星", "default": true },
+    { "key": "count", "type": "slider", "label": "星星数量", "min": 1, "max": 10, "default": 3 },
+    { "key": "color", "type": "color", "label": "星星颜色", "default": "#ffd166" }
+  ]
+}
+```
+
+在最小主题的标题下添加 `<div data-theme-id="sky" class="sky">星光</div>`。在 `style.css` 加入 `.sky { color: var(--theme-star, currentColor) }`。创建以下两个文件。
+
+**scripts/stars.js**
+
+```js
+export function stars(count) {
+  return "★".repeat(count)
+}
+```
+
+**theme.js**
+
+```js
+import { stars } from "./scripts/stars.js"
+const { settings, ui } = MarkDock
+function render() {
+  ui.setText("sky", settings.get("show") ? stars(settings.get("count")) : "")
+  ui.setStyle("sky", "--theme-star", settings.get("color"))
+}
+render()
+for (const key of ["show", "count", "color"]) settings.onChange(key, render)
+ui.create("sky", "wave", "button", "闪一下")
+MarkDock.on("action:wave", () => {
+  ui.setText("wave", "✨")
+  setTimeout(() => ui.setText("wave", "闪一下"), 600)
+})
+```
+
+- 最多 24 项。键名唯一，标签最长 40，默认值必须符合类型。开关用布尔值，颜色用六位十六进制。滑块范围在 ±1,000,000 内，`step` 默认 1，最小 0.0001，最多 100,000 步。默认值须落在步长上。
+- `settings.get(key)` 读取当前值，未知键返回 `undefined`。`onChange(key, fn)` 返回退订函数。快速调整会合并，回调执行前已更新整份设置。类型声明示例为 `MarkDockAPI<"ui" | "events", { show: boolean; count: number; color: string }>`。
+- 入口始终是 `theme.js`。ZIP 含本地模块时入口按 ES 模块执行，否则沿用单文件脚本模式。入口用 `./scripts/stars.js`，模块之间用 `./stars.js`。文件名主体限 1–64 位英文字母、数字、下划线或短横线。最多 16 个模块，单个 64 KiB，模块合计 256 KiB。禁止子目录、上级路径、宿主包和远程地址。
+
+### 动态元素、定时器与音视频
+
+- `ui.create` 在已声明的普通 `data-theme-id` 下追加纯文本子元素，支持 `span`、`small`、`strong` 和 `button`。动态 ID 唯一，不能与静态目标重名。最多同时 64 个，不可嵌套。按钮须有文字，激活后触发 `action:动态ID`。用现有文本、类和变量接口更新，`ui.remove` 仅删除动态元素。停用或异常后恢复静态模板。
+- 定时器只接收函数，最多同时 32 个，延迟限制在 16 毫秒至 24 小时。页面隐藏时暂停，恢复后过期的周期任务只执行一次。不要在事件中等待依赖下一次定时器的 Promise。
+- `MarkDock.animation.requestFrame(fn)` 与 `cancelFrame(id)` 对应全局动画帧函数。`const cancel = MarkDock.animation.tween(800, p => MarkDock.style.set("--theme-progress", p))` 从首帧开始，在 800 毫秒内把进度从 0 推进到 1，调用 `cancel()` 可提前结束。时长大于 0 且不超过 60 秒。仅有 `ui` 权限时上限为 30 FPS。
+- 给主题内的原生播放器声明小写普通 `id`，如 `<audio id="song" src="assets/song.mp3" controls></audio>`。搭配 `<ls-button name="play">播放</ls-button>`，用 `MarkDock.on("action:play", () => MarkDock.audio.play("song"))` 播放。同样支持 `pause(id)`、`seek(id, 秒数)`（0–86400，需已加载时长）、`setVolume(id, 音量)`（0–1）。视频用 `MarkDock.video`，接口相同。脚本不能替换源或取消静音。播放和提高音量仅限真实按钮激活后一秒内的对应回调，每次最多启动一个播放器。浏览器仍可拒绝播放。
+
+### 主题开发者工具
+
+进入「外观设置 → 主题开发者工具」可查看 QuickJS 状态、最近一秒完成的动画帧、JS 内存采样、脚本存储用量、定时器、画布、模块数量和本次日志。异常时显示出错阶段或事件名。「停止脚本」只停止当前会话，「重启脚本」会新建虚拟机，清空运行状态与日志。全局关闭脚本时需先开启才能重启。
 
 ### Canvas 2D 绘图
 
@@ -891,7 +955,7 @@ dial.on("pointerdown", p => { ink.fillStyle = "#fff"; ink.fillRect(p.x, p.y, 3, 
 
 「外观设置 → 启用主题脚本」默认开启，设置保存在当前浏览器，适用于所有主题。关闭后立即撤销脚本对界面的修改。重新打开会重新初始化。无脚本或已停用时不创建 Worker。预览与应用共用一次会话。预览只在内存中写入，取消即丢弃，应用后才持久化。存储按完整 ZIP 的 SHA-256 隔离，同名包和重新打包后字节不同的版本不会共用数据。
 
-- 脚本上限 64 KiB，QuickJS 堆上限 16 MiB，栈上限 256 KiB。引擎加载另限 10 秒，初始化执行预算 500 毫秒，单次事件 30 毫秒。宿主额外留出 250 毫秒后强制终止无响应的 Worker。
+- 入口脚本上限 64 KiB，QuickJS 堆上限 16 MiB，栈上限 256 KiB。引擎加载另限 10 秒，初始化执行预算 500 毫秒，单次事件 30 毫秒。宿主额外留出 250 毫秒后强制终止无响应的 Worker。
 - 每批最多处理 1024 个微任务、64 次界面或状态变更。入口最后表达式及事件回调返回的 Promise 必须在本批次内成功完成。每个会话最多修改 256 个不同字段。状态字符串最长 256 个 UTF-16 码元，文本 2048 个，变量值 128 个。
 - `console.log` 只读取第一个字符串参数，控制台前缀为 `[MarkDock theme.js]`。每次会话最多 16 条，每条最多 256 个 UTF-16 码元，超长或非字符串参数会被忽略。
 - 包结构或权限声明无效时拒绝导入。脚本语法错误、运行失败、超时或浏览器不支持 Worker / WASM 时保留静态页面，预览条或外观设置会提示原因。可用 `/?safe=1` 跳过主题恢复。
@@ -903,19 +967,25 @@ dial.on("pointerdown", p => { ink.fillStyle = "#fff"; ink.fillRect(p.x, p.y, 3, 
 - v1 和 v2 共用的基础标签有 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。基础属性为 class，ls-action、ls-if 和组件内的 ls-icon 可额外使用 name。v2 的原生标签扩展见上节。
 - class 支持英文字母、数字、下划线、冒号、点、斜线和连字符。支持 `sm:`、`md:`、`hover:` 等常规变体。最多 400 个不同类，每个类不超过 96 个字符，不支持方括号任意值。自定义规则请写入 style.css。主题不依赖外部 Tailwind 服务。
 - `assets/` 文件名用英文字母、数字、下划线、短横线和小写扩展名。不要嵌套目录。v1 只允许 PNG、JPG、WebP 和 WOFF2，通过 CSS 的 `url(assets/bg.webp)` 引用。样式不支持反斜杠转义、@import 或外部资源。CSS 内展开的资源引用合计最多 6 MiB。
-- 普通文件压缩后含 ZIP 目录开销最多 1 MiB，解压后最多 3 MiB。v2 音视频合计另有 8 MiB，整包最多 9 MiB。超过 1 MiB 的主题需要 IndexedDB 才能保存。ZIP 最多 72 个条目，每个文本文件（包括 SVG）上限 64 KiB。
-- 每份模板最多 200 个元素，嵌套最多 20 层。首页和组件共用 400 个不同类的限额。除 v3 声明的 `theme.js` 外禁止脚本文件。所有模板禁止脚本标签、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
-- 当前浏览器保留最近应用的一份自定义包，应用新的自定义包会替换旧包。预览不替换旧包。书签操作会使用真实数据，取消预览不会撤销书签操作。
+- 普通文件压缩后含 ZIP 目录开销最多 1 MiB，解压后最多 3 MiB。v2 音视频合计另有 8 MiB，整包最多 9 MiB。超过 1 MiB 的本机主题需要 IndexedDB 才能保存。ZIP 最多 72 个条目，每个文本文件（包括 SVG）上限 64 KiB。
+- 每份模板最多 200 个元素，嵌套最多 20 层。首页和组件共用 400 个不同类的限额。仅 v3 可包含已声明的 `theme.js` 和配套 `scripts/*.js` 模块。所有模板禁止脚本标签、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
+- 导入校验成功后，管理员的 ZIP 加入站点私有库，访客的 ZIP 加入本机主题。可保留多个包，相同 ZIP 按 SHA-256 去重，同名不同包分开显示。取消预览不会移除模板。书签操作会使用真实数据，取消预览不会撤销书签操作。
+
+## 主题库与设备
+
+在「外观设置 → 主题模板」中选择任意已导入主题即可预览。旧版保留的单个包会进入本机列表。管理员可点「⋯ → 存入私有库」复制本机主题，原本机副本仍保留。其他设备登录同一站点后，打开或刷新私有库即可取用。移除私有条目对所有设备生效，不会删除另存的本机副本。
+
+私有库只同步原始包及列表信息。每个浏览器独立保存选中主题的编号、设置、脚本开关和存储数据。退出登录后显示本机选择。私有包恢复时由服务端核验管理员身份，浏览器校验包摘要并按导入流程解析，站点不可用或包被删除时回退至 Linear。
 
 ## 主题缓存
 
-v3 命中缓存时仍从原始 ZIP 读取 `theme.json` 和 `theme.js`，重新校验入口与脚本限制。编译结果中不保存可执行脚本。
+v3 命中缓存时仍从原始 ZIP 读取 `theme.json`、`theme.js` 及包内模块，重新校验设置、入口与脚本限制。编译结果中不保存可执行脚本。
 
-应用自定义主题时，浏览器会将原始 ZIP、模板、编译后的 CSS 和包内资源写入 IndexedDB。音视频按二进制保存，播放器挂载时生成临时地址。再次打开时，系统仍会检查模板标签和属性，并重新绑定当前页面数据。旧版保存在 localStorage 的 ZIP 会在恢复使用时自动迁移，写入成功后才替换旧数据。
+导入本机主题时，浏览器会将原始 ZIP、模板、编译后的 CSS 和包内资源写入 IndexedDB。音视频按二进制保存，播放器挂载时生成临时地址。再次打开时，系统仍会检查模板标签和属性，并重新绑定当前页面数据。旧版保存在 localStorage 的 ZIP 会在恢复使用时自动迁移，写入成功后才替换旧数据。
 
 修改主题后重新打包导入即可。即使主题名称和版本号相同，系统也会按 ZIP 内容区分。编译规则变化或缓存校验失败时，系统会用原始 ZIP 重建。浏览器不允许写入 IndexedDB 时，系统会尝试使用原有的 localStorage 保存方式，每次打开时重新编译。
 
-切回 Linear 或访问 `/?safe=1` 会保留已导入的自定义包。清除站点数据会同时删除原始 ZIP 和缓存，请自行保留原包。
+切回 Linear 或访问 `/?safe=1` 会保留主题库。清除浏览器站点数据会删除本机包及个人偏好，私有库仍保留在站点数据库中。
 
 ## 打包示例
 

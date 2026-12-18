@@ -10,6 +10,7 @@ loadEngine().then((engine) => {
   let session: ReturnType<typeof createSession> | undefined;
   let painter: ReturnType<typeof createPainter> | undefined;
   let grants: Permission[] = [];
+  let lastSample = -Infinity;
   // The host waits for the acknowledgement before posting the next event, including during decode.
   self.onmessage = async ({ data }: MessageEvent<unknown>) => {
     let result: Reply;
@@ -29,6 +30,10 @@ loadEngine().then((engine) => {
         result = session.execute(data);
       } else {
         throw new Error("Invalid message");
+      }
+      if (result.type === "complete" && performance.now() - lastSample >= 1000) {
+        lastSample = performance.now();
+        result.memory = session.memory();
       }
       if (result.type === "complete" && result.draw) {
         if (!painter) throw new Error("No canvas");

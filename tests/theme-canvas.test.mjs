@@ -90,7 +90,7 @@ test("全屏图层按声明顺序混排，固定尺寸优先，自动尺寸共�
     extra.replace('name="back"', 'name="back" width="800"'), extra.replace("960", "2048").replace("540", "2048")])
     assert.throws(() => parse(bad));
   const script = (fps, permissions = ["canvas"]) => readScript({ apiVersion: 3,
-    script: { entry: "theme.js", fps, permissions } }, new TextEncoder().encode("42"), new Uint8Array());
+    script: { entry: "theme.js", fps, permissions } }, { "theme.js": new TextEncoder().encode("42") }, new Uint8Array());
   assert.equal(script(60).fps, 60);
   assert.equal(script(30).fps, 30);
   for (const fps of [0, 120, "60", null]) assert.throws(() => script(fps), /fps/);

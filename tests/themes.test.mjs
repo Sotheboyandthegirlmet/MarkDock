@@ -242,7 +242,8 @@ test("v3 继承 v2 模板能力，脚本只能由清单显式声明，禁止内�
   for (const invalid of [new Uint8Array([255]), strToU8("\0"), strToU8("字".repeat(22000))]) {
     assert.throws(() => unpack(v3({ "theme.js": invalid })));
   }
-  assert.throws(() => unpack(v3({ "scripts/other.js": strToU8("42") })), /不支持的文件/);
+  assert.deepEqual(unpack(v3({ "scripts/other.js": strToU8("42") })).modules, { "scripts/other.js": "42" });
+  assert.throws(() => unpack(v3({ "scripts/nested/other.js": strToU8("42") })), /不支持的文件/);
   for (const tag of ["<script>42</script>", '<div onclick="x"></div>']) {
     await assert.rejects(parseTheme(v3({ "index.html": strToU8(html + tag) })), /不支持/);
   }

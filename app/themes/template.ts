@@ -305,7 +305,7 @@ export function parseTemplate(html: string, apiVersion: ThemeVersion, sources: S
   const dock = docks.length > 0;
   requireValid(dock || hasSettings(root), "自定义导航必须提供 settings 操作");
   requireValid(!components.dock || dock, "使用 dock.html 时请保留 ls-dock");
-  return { root, components, layouts, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props, canvases: context.canvases };
+  return { root, components, layouts, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props, targets: context.targets, canvases: context.canvases };
 }
 
 export function restoreTheme(compiled: CompiledTheme, entry?: ReturnType<typeof readScript>) {
@@ -316,6 +316,7 @@ export function restoreTheme(compiled: CompiledTheme, entry?: ReturnType<typeof 
   // Never accept executable code from the compiled output cache.
   const script = compiled.apiVersion === 3 ? entry : undefined;
   return { ...compiled, script: script?.script, permissions: script?.permissions ?? [], storageId: script?.storageId, fps: script?.fps,
+    settings: script?.settings ?? [], modules: script?.modules,
     startup, tokens, systemCSS, ...template };
 }
 

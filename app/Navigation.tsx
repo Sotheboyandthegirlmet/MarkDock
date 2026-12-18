@@ -48,6 +48,8 @@ import { arrange } from "./themes/HostLayout";
 import type { Layout } from "./themes/layouts";
 import ThemePage from "./themes/ThemePage";
 import { resolveTokens } from "./themes/tokens";
+import { ThemeLibrary } from "./themes/ThemeLibrary";
+import { ThemeTools } from "./themes/ThemeTools";
 import { readPreference, useTheme } from "./themes/useTheme";
 import SortList, { SortArea, SortableCard } from "./SortList";
 
@@ -256,12 +258,12 @@ function PreviewBar({ fields, layout, issue }: { fields: Record<string, React.Re
 }
 
 export default function Navigation({ initial }: { initial: Board }) {
-  const themes = useTheme();
+  const [data, setData] = useState(initial);
+  const { admin, categories, bookmarks, site } = data;
+  const themes = useTheme(admin);
   const { theme } = themes;
   const frame = useRef<HTMLIFrameElement>(null);
   const top = () => (frame.current?.contentWindow ?? window).scrollTo({ top: 0 });
-  const [data, setData] = useState(initial);
-  const { admin, categories, bookmarks, site } = data;
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<number[]>([]);
@@ -859,7 +861,9 @@ export default function Navigation({ initial }: { initial: Board }) {
         <>
           <ThemePage
             theme={theme}
-            scriptsEnabled={themes.script.enabled}
+            scriptsEnabled={themes.script.running}
+            diagnostics={themes.script.diagnostics}
+            settings={themes.settings.values}
             reportScript={themes.script.report}
             startupKey={themes.startupKey}
             site={site}
@@ -898,7 +902,7 @@ export default function Navigation({ initial }: { initial: Board }) {
           {themes.preview ? (
             <PreviewBar issue={themes.issue} layout={theme.layouts.preview} fields={{
               name: (
-                <strong className="truncate">{theme.name}{theme.script && !themes.script.enabled ? " · 脚本已停用" : ""}</strong>
+                <strong className="truncate">{theme.name}{theme.script && !themes.script.running ? " · 脚本已停用" : ""}</strong>
               ),
               cancel: (
                 <button disabled={themes.busy} onClick={themes.cancel}>取消预览</button>
@@ -1183,30 +1187,21 @@ export default function Navigation({ initial }: { initial: Board }) {
                       <button
                         type="button"
                         disabled={themes.busy}
-                        aria-pressed={theme?.name === "像素背包"}
+                        aria-pressed={themes.currentKey === "pixel"}
                         onClick={() => themes.inspect("pixel", () => open(null))}
                       >
                         <span className="pixelSample" />
                         像素背包
                       </button>
                     </div>
+                    <ThemeLibrary admin={admin} themes={themes} close={() => open(null)} />
                   </>
                 ),
                 files: (
                   <>
                     <div className="themeFiles">
-                      {themes.saved && (
-                        <button
-                          type="button"
-                          className="truncate"
-                          disabled={themes.busy}
-                          onClick={() => themes.inspect("saved", () => open(null))}
-                        >
-                          {themes.saved}
-                        </button>
-                      )}
                       <label>
-                        {themes.busy ? "正在读取…" : "导入主题 ZIP"}
+                        {themes.busy ? "正在读取…" : admin ? "导入 ZIP 到私有库" : "导入主题 ZIP"}
                         <input
                           aria-label="导入主题 ZIP"
                           type="file"
@@ -1230,10 +1225,12 @@ export default function Navigation({ initial }: { initial: Board }) {
                     </label>
                     {theme?.script && !!theme.permissions.length && (
                       <small>脚本权限 · {theme.permissions.map((name) => ({
-                        events: "交互与时间", ui: "主题元素", storage: "独立存储",
+                        events: "交互与时间", ui: "主题元素与动画", storage: "独立存储", media: "音视频控制",
                         bookmarks: "书签统计", appearance: "外观", canvas: "画布绘图与动画",
                       })[name]).join("、")}</small>
                     )}
+                    {theme?.script && <ThemeTools theme={theme} script={themes.script} settings={themes.settings}
+                      preview={themes.preview} />}
                     {themes.issue && <p role="alert">{themes.issue}</p>}
                   </>
                 ),

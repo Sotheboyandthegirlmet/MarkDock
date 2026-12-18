@@ -31,7 +31,8 @@ jobs:
       - name: Test theme sandbox in the Docker image
         run: |
           docker build -t markdock-sandbox-test .
-          container=$(docker run --rm -d -p 127.0.0.1::3000 -e SEED_DEMO=true markdock-sandbox-test)
+          export MARKDOCK_TEST_PASSWORD="$(node -p 'crypto.randomUUID()')"
+          container=$(docker run --rm -d -p 127.0.0.1::3000 -e SEED_DEMO=true -e ADMIN_PASSWORD="$MARKDOCK_TEST_PASSWORD" markdock-sandbox-test)
           trap 'docker stop "$container" >/dev/null' EXIT
           export MARKDOCK_TEST_PORT=$(docker port "$container" 3000/tcp | cut -d: -f2)
           npm run test:sandbox

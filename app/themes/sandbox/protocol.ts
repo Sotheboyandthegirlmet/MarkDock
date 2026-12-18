@@ -10,8 +10,14 @@ export const maxLogs = 16;
 export const logLength = 256;
 export const storageBytes = 256 * 1024;
 export const maxChanges = 64;
+export const maxTimers = 32;
+export const maxModules = 16;
+export const moduleBytes = 256 * 1024;
+export const modulePath = /^scripts\/[\w-]{1,64}\.js$/;
+export const memoryLimit = 16 * 1024 * 1024;
+export type Settings = Record<string, string | boolean | number>;
 
-export const permissions = ["events", "ui", "storage", "appearance", "bookmarks", "canvas"] as const;
+export const permissions = ["events", "ui", "storage", "appearance", "bookmarks", "canvas", "media"] as const;
 export type Permission = typeof permissions[number];
 export type Appearance = { dark: boolean; accent: string; layout: string };
 export type Stats = { bookmarks: number; categories: number; starred: number; pinned: number };
@@ -23,17 +29,20 @@ export type Config = {
   viewport?: Viewport;
   canvases?: CanvasSpec[];
   storage?: string;
+  settings?: Settings;
 };
 
 // Transferred only to the trusted Worker. The VM receives the serializable config alone.
 export type Run = {
-  type: "run"; source: string; config: Config; images?: Record<string, string>; surfaces?: OffscreenCanvas[];
+  type: "run"; source: string; modules?: Record<string, string>; config: Config; images?: Record<string, string>; surfaces?: OffscreenCanvas[];
 };
 export type Layer = { index: number; image: string };
 export type ThemeEvent =
   | { name: "suspend" | "resume" | "dispose" }
   | { name: "pointermove"; value: { x: number; y: number; clientX: number; clientY: number } }
   | { name: "viewport"; value: Viewport; canvasSize?: CanvasSize }
+  | { name: "settings"; value: Settings }
+  | { name: "timer"; value: number }
   | { name: "time"; value: number }
   | { name: "frame"; value: number }
   | { name: "canvas"; value: CanvasPointer }
@@ -42,6 +51,9 @@ export type ThemeEvent =
   | { name: "bookmarks"; value: Stats };
 
 export type Change =
+  | { op: "create"; parent: string; id: string; tag: "span" | "strong" | "small" | "button"; value: string }
+  | { op: "remove"; id: string }
+  | { op: "media"; kind: "audio" | "video"; id: string; command: "play" | "pause" | "seek" | "volume"; value: number }
   | { op: "state"; key: string; value: string | null }
   | { op: "text"; id: string; value: string }
   | { op: "style"; id: string; key: string; value: string | null }
@@ -52,6 +64,8 @@ export type Update = {
   logs: string[];
   changes: Change[];
   watch: string[];
+  timers?: { count: number; due: number };
+  memory?: number;
   draw?: DrawCommand[];
   layers?: Layer[];
   storage?: string;
@@ -74,6 +88,19 @@ export function validName(key: unknown): key is string {
 export function validSource(value: unknown): value is string {
   return typeof value === "string" && value.length <= scriptBytes && !value.includes("\0") &&
     new TextEncoder().encode(value).length <= scriptBytes;
+}
+
+function validSettings(value: unknown): value is Settings {
+  return record(value) && Object.keys(value).length <= 24 && Object.entries(value).every(([key, v]) =>
+    validName(key) && (typeof v === "boolean" || (typeof v === "number" && Math.abs(v) <= 1e6) ||
+      (typeof v === "string" && /^#[a-fA-F0-9]{6}$/.test(v))));
+}
+
+export function validModules(modules: unknown): modules is Record<string, string> {
+  if (!record(modules) || Object.keys(modules).length > maxModules) return false;
+  let bytes = 0;
+  return Object.entries(modules).every(([path, source]) => modulePath.test(path) && validSource(source) &&
+    (bytes += new TextEncoder().encode(source).length) <= moduleBytes);
 }
 
 export function validPermissions(list: unknown): list is Permission[] {
@@ -140,8 +167,10 @@ function validImages(data: unknown) {
 export function isRun(data: unknown): data is Run {
   if (!record(data) || data.type !== "run" || !validSource(data.source) || !record(data.config)) return false;
   const { permissions: list, appearance, bookmarks, viewport, storage, canvases } = data.config;
-  return only(data, ["type", "source", "config", "images", "surfaces"]) &&
-    only(data.config, ["permissions", "appearance", "bookmarks", "viewport", "storage", "canvases"]) && validPermissions(list) &&
+  return only(data, ["type", "source", "modules", "config", "images", "surfaces"]) &&
+    (data.modules === undefined || validModules(data.modules)) &&
+    (data.config.settings === undefined || validSettings(data.config.settings)) &&
+    only(data.config, ["permissions", "appearance", "bookmarks", "viewport", "storage", "canvases", "settings"]) && validPermissions(list) &&
     (list.includes("canvas") ? validCanvases(canvases) && validSurfaces(data.surfaces, canvases) &&
       (data.images === undefined || validImages(data.images)) :
       canvases === undefined && data.images === undefined && data.surfaces === undefined) &&
@@ -161,7 +190,8 @@ export function isEvent(data: unknown, grants: Permission[]): data is ThemeEvent
   if (!only(data, ["name", "value"])) return false;
   if (name === "appearance") return grants.includes("appearance") && validAppearance(value);
   if (name === "bookmarks") return grants.includes("bookmarks") && validStats(value);
-  if (name === "frame") return grants.includes("canvas") && typeof value === "number" && Number.isFinite(value) && value >= 0;
+  if (name === "settings") return validSettings(value);
+  if (name === "frame") return (grants.includes("canvas") || grants.includes("ui")) && typeof value === "number" && Number.isFinite(value) && value >= 0;
   if (!grants.includes("events")) return false;
   if (name === "canvas") return grants.includes("canvas") && record(value) &&
     only(value, ["index", "type", "x", "y", "pointerType", "buttons"]) &&
@@ -169,7 +199,7 @@ export function isEvent(data: unknown, grants: Permission[]): data is ThemeEvent
     canvasEvents.some(type => type === value.type) &&
     (value.pointerType === "mouse" || value.pointerType === "pen" || value.pointerType === "touch") &&
     [value.x, value.y].every(Number.isFinite) && Number.isInteger(value.buttons);
-  if (name === "time") return Number.isSafeInteger(value);
+  if (name === "time" || name === "timer") return Number.isSafeInteger(value);
   if (name === "action") return validName(value);
   return name === "pointermove" && record(value) && only(value, ["x", "y", "clientX", "clientY"]) &&
     [value.x, value.y, value.clientX, value.clientY].every(Number.isFinite);
@@ -180,7 +210,16 @@ function isChange(data: unknown, grants: Permission[]): data is Change {
   const { op, key, value, id } = data;
   if (op === "state") return only(data, ["op", "key", "value"]) && validName(key) &&
     (value === null || (typeof value === "string" && value.length <= 256));
+  if (op === "media") return grants.includes("media") && only(data, ["op", "kind", "id", "command", "value"]) &&
+    validName(id) && (data.kind === "audio" || data.kind === "video") && typeof value === "number" && value >= 0 &&
+    ((data.command === "play" && grants.includes("events") && value === 0) || (data.command === "pause" && value === 0) ||
+      (data.command === "seek" && value <= 86400) || (data.command === "volume" && value <= 1));
   if (!grants.includes("ui")) return false;
+  if (op === "remove") return only(data, ["op", "id"]) && validName(id);
+  if (op === "create") return only(data, ["op", "id", "parent", "tag", "value"]) &&
+    validName(id) && validName(data.parent) && typeof value === "string" && value.length <= 2048 &&
+    (data.tag === "span" || data.tag === "strong" || data.tag === "small" || (data.tag === "button" &&
+      grants.includes("events") && !!value.trim()));
   if (op === "text") return only(data, ["op", "id", "value"]) && validName(id) &&
     typeof value === "string" && value.length <= 2048;
   if (!only(data, ["op", "id", "key", "value"])) return false;
@@ -211,14 +250,19 @@ export function isReply(data: unknown, grants: Permission[] = [], channel: Canva
   if (data.type === "ready") return only(data, ["type"]);
   if (data.type === "failed") return only(data, ["type", "reason"]) && (data.reason === "unavailable" ||
     data.reason === "timeout" || data.reason === "script" || data.reason === "storage");
-  return data.type === "complete" && only(data, ["type", "logs", "changes", "watch", "storage", "draw", "layers"]) &&
+  return data.type === "complete" && only(data, ["type", "logs", "changes", "watch", "storage", "draw", "layers", "timers", "memory"]) &&
+    (data.memory === undefined || ("layers" in channel && typeof data.memory === "number" &&
+      Number.isSafeInteger(data.memory) && data.memory >= 0 && data.memory <= memoryLimit * 2)) &&
+    (data.timers === undefined || (grants.includes("events") && record(data.timers) && only(data.timers, ["count", "due"]) &&
+      typeof data.timers.count === "number" && Number.isInteger(data.timers.count) && data.timers.count > 0 &&
+      data.timers.count <= maxTimers && Number.isSafeInteger(data.timers.due))) &&
     (data.layers === undefined || (grants.includes("canvas") && "layers" in channel && validLayers(data.layers, channel.layers ?? []))) &&
     (data.draw === undefined || (grants.includes("canvas") && "commands" in channel && validDrawing(data.draw, channel.commands?.length ?? 0))) &&
     Array.isArray(data.logs) && data.logs.length <= maxLogs &&
     data.logs.every((line) => typeof line === "string" && line.length <= logLength) &&
     Array.isArray(data.changes) && data.changes.length <= maxChanges && data.changes.every((c) => isChange(c, grants)) &&
     Array.isArray(data.watch) && data.watch.length <= 4 && new Set(data.watch).size === data.watch.length &&
-    data.watch.every((key) => key === "frame" ? grants.includes("canvas") :
+    data.watch.every((key) => key === "frame" ? grants.includes("canvas") || grants.includes("ui") :
       grants.includes("events") && (key === "time" || key === "pointermove" ||
         (key === "canvas" && grants.includes("canvas")))) &&
     (data.storage === undefined || (grants.includes("storage") && validStorage(data.storage)));

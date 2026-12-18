@@ -15,6 +15,8 @@ import { componentStyles } from "./componentStyles";
 import { assetType } from "./assets";
 import type { NativeProps } from "./markup";
 import type { ThemeVariables } from "./tokens";
+import type { Diagnostics } from "./sandbox/diagnostics";
+import type { Settings } from "./sandbox/protocol";
 import { mountScript } from "./sandbox/bridge";
 import { createScriptView, type ScriptView } from "./sandbox/view";
 
@@ -42,6 +44,8 @@ type RenderScope = {
 type Props = {
   theme: Theme;
   scriptsEnabled: boolean;
+  diagnostics: Diagnostics;
+  settings?: Settings;
   reportScript: (issue: string) => void;
   startupKey?: string;
   site: Site;
@@ -129,14 +133,21 @@ function ThemeMedia({ tag, assets, attributes, className, children }: {
   return createElement(tag, { ...rest, className, ref }, children);
 }
 
-function ScriptTarget({ view, id, tag, attributes, className, children }: {
+function ScriptTarget({ view, id, tag, attributes, className, children, action }: {
+  action: (id: string, trusted: boolean) => void;
   view: ScriptView; id: string; tag: string; attributes: NativeProps; className: string; children: ReactNode;
 }) {
   const item = useSyncExternalStore(view.subscribe, () => view.read(id));
   const classes = new Set(className.split(/\s+/).filter(Boolean));
   item?.classes?.forEach((active, key) => active ? classes.add(key) : classes.delete(key));
   const style = item?.style ? { ...(attributes.style as React.CSSProperties), ...item.style } : attributes.style;
-  return createElement(tag, { ...attributes, className: [...classes].join(" "), style }, item?.text ?? children);
+  const button = tag === "button" ? {
+    type: "button", "data-theme-action": id, onClick: (event: MouseEvent) => action(id, event.isTrusted)
+  } : {};
+  return createElement(tag, { ...attributes, ...button, className: [...classes].join(" "), style },
+    item?.text ?? children,
+    item?.children?.map(child => <ScriptTarget key={child.id} view={view} id={child.id} tag={child.tag}
+      action={action} className="" attributes={{ "data-theme-id": child.id }}>{null}</ScriptTarget>));
 }
 
 export default function ThemePage(props: Props) {
@@ -180,14 +191,15 @@ export default function ThemePage(props: Props) {
   const commands = dockCommands(actions, actions.layout);
   const starred = bookmarks.filter((b) => b.starred).length;
   const pinned = bookmarks.filter((b) => b.pin !== null).length;
-  const { scriptsEnabled, reportScript } = props;
-  const view = useMemo(createScriptView, [theme, body, scriptsEnabled]);
+  const { scriptsEnabled, reportScript, diagnostics } = props;
+  const view = useMemo(() => createScriptView(theme.targets), [theme, body, diagnostics]);
   const controller = useRef<ReturnType<typeof mountScript>>(undefined);
   const [status, setStatus] = useState<{ view: ScriptView; active: boolean }>();
   const ready = status?.view === view && status.active;
   const hasLayers = scriptsEnabled && !!theme.script && theme.canvases.some(c => c.layer);
   const hasBackground = ready && theme.canvases.some(c => c.layer === "background");
   const snapshot = {
+    settings: props.settings,
     preview: props.preview,
     appearance: { dark, accent: props.accent, layout: actions.layout },
     bookmarks: { bookmarks: bookmarks.length, categories: categories.length, starred, pinned },
@@ -196,13 +208,14 @@ export default function ThemePage(props: Props) {
     reportScript("");
     setStatus(undefined);
     if (!page.current || !body || !scriptsEnabled || theme.apiVersion !== 3 || !theme.script) return;
-    controller.current = mountScript(page.current, layers.current, theme, view, snapshot, reportScript, active => setStatus({ view, active }));
+    controller.current = mountScript(page.current, layers.current, theme, view, snapshot, reportScript,
+      active => setStatus({ view, active }), diagnostics);
     return () => {
       controller.current?.stop();
       controller.current = undefined;
     };
     // Applying this preview and updating board data must keep the same VM.
-  }, [theme, body, scriptsEnabled, view, reportScript]);
+  }, [theme, body, scriptsEnabled, view, reportScript, diagnostics]);
   useLayoutEffect(() => { controller.current?.update(snapshot); });
   const directory = useMemo(() => {
     if (!theme.root.querySelector("ls-categories")) return [];
@@ -296,7 +309,7 @@ export default function ThemePage(props: Props) {
         case "ls-button":
           return <button type="button" key={i} className={className} data-theme-action={name}
             disabled={!ready || !theme.permissions.includes("events")}
-            onClick={() => controller.current?.action(name)}>{render(el, scope)}</button>;
+            onClick={event => controller.current?.action(name, event.isTrusted)}>{render(el, scope)}</button>;
         case "ls-dock":
           return null;
         case "ls-logo":
@@ -543,6 +556,7 @@ export default function ThemePage(props: Props) {
         default:
           if (theme.apiVersion === 3 && typeof attributes?.["data-theme-id"] === "string")
             return <ScriptTarget key={i} view={view} id={attributes["data-theme-id"]} tag={tag}
+              action={(id, trusted) => controller.current?.action(id, trusted)}
               attributes={attributes} className={className}>{render(el, scope)}</ScriptTarget>;
           return createElement(tag, { key: i, className, ...attributes }, render(el, scope));
       }

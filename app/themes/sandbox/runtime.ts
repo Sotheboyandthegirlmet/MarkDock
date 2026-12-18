@@ -2,10 +2,12 @@ import {
   eventMs, executionMs, isEvent, isReply, isRun, type Config, type Result, type Run, type ThemeEvent,
 } from "./protocol.ts";
 
-export function runScript(source: string, config: Config, onResult: (result: Result) => void | Promise<void>,
-  images?: Record<string, string>, surfaces?: OffscreenCanvas[]) {
+export function runScript(source: string, config: Config, onResult: (result: Result, event?: ThemeEvent) => void | Promise<void>,
+  images?: Record<string, string>, surfaces?: OffscreenCanvas[], modules?: Run["modules"]) {
   const run: Run = { type: "run", source, config };
   if (images) run.images = images;
+  if (modules) run.modules = modules;
+  let current: ThemeEvent | undefined;
   if (surfaces?.length) run.surfaces = surfaces;
   const queue: ThemeEvent[] = [];
   let worker: Worker | undefined;
@@ -23,7 +25,7 @@ export function runScript(source: string, config: Config, onResult: (result: Res
     if (phase === "stopped") return;
     const silent = phase === "disposing";
     terminate();
-    if (!silent) onResult({ type: "failed", reason });
+    if (!silent) onResult({ type: "failed", reason }, current);
   }
   const unavailable = () => fail("unavailable");
   function post(message: Run | ThemeEvent, budget: number) {
@@ -40,14 +42,15 @@ export function runScript(source: string, config: Config, onResult: (result: Res
   function pump() {
     if (phase !== "idle" || !queue.length) return;
     phase = "busy";
-    post(queue.shift()!, eventMs);
+    current = queue.shift()!;
+    post(current, eventMs);
   }
   function send(event: ThemeEvent) {
     if (phase === "stopped" || phase === "disposing" || !isEvent(event, config.permissions)) return;
     // Preserve clicks and lifecycle order. Coalesce bursts of pointer, resize and data updates.
     if (event.name === "suspend") {
-      const pending = queue.findIndex(item => item.name === "frame");
-      if (pending !== -1) queue.splice(pending, 1);
+      for (let i = queue.length - 1; i >= 0; i--)
+        if (queue[i].name === "frame" || queue[i].name === "timer") queue.splice(i, 1);
     }
     if (event.name === "canvas" ? event.value.type === "pointermove" :
         event.name !== "action" && event.name !== "suspend" && event.name !== "resume") {
@@ -91,7 +94,7 @@ export function runScript(source: string, config: Config, onResult: (result: Res
       clearTimeout(timer);
       // Don't enqueue image decodes faster than the iframe can present them.
       try {
-        const pending = onResult(data);
+        const pending = onResult(data, current);
         if (pending instanceof Promise) await pending;
       } catch {
         return fail("script");

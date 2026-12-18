@@ -100,14 +100,35 @@ export interface ThemeContext2D<P extends Permission> {
   drawImage(path: ImagePath, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number): void;
 }
 
-/** Available in theme.js only with the canvas permission. */
+/** Animation needs ui or canvas. Timers need events. */
 declare global {
   function requestAnimationFrame(callback: (time: number) => unknown): number;
   function cancelAnimationFrame(id: number): void;
+  function setTimeout<A extends unknown[]>(fn: (...args: A) => unknown, ms?: number, ...args: A): number;
+  function setInterval<A extends unknown[]>(fn: (...args: A) => unknown, ms?: number, ...args: A): number;
+  function clearTimeout(id: number): void;
+  function clearInterval(id: number): void;
+}
+
+interface Player {
+  /** In response to a trusted action only. Requires events. */
+  play(id: string): void;
+  pause(id: string): void;
+  seek(id: string, seconds: number): void;
+  setVolume(id: string, volume: number): void;
 }
 
 interface Features {
-  events: { viewport: Viewport };
+  events: {
+    viewport: Viewport;
+    timer: {
+      setTimeout<A extends unknown[]>(fn: (...args: A) => unknown, ms?: number, ...args: A): number;
+      setInterval<A extends unknown[]>(fn: (...args: A) => unknown, ms?: number, ...args: A): number;
+      clearTimeout(id: number): void;
+      clearInterval(id: number): void;
+    };
+  };
+  media: { audio: Player; video: Player };
   appearance: { appearance: Appearance };
   bookmarks: {
     bookmarks: {
@@ -128,6 +149,9 @@ interface Features {
     text: { set(id: string, value: Scalar): void };
     style: { set(key: Variable, value: CSSValue): void };
     ui: {
+      /** A button also requires events and emits action:<id>. */
+      create(parent: string, id: string, tag: "span" | "strong" | "small" | "button", text: Scalar): void;
+      remove(id: string): void;
       setText(id: string, value: Scalar): void;
       setStyle(id: string, key: Variable, value: CSSValue): void;
       addClass(id: string, name: string): void;
@@ -140,14 +164,27 @@ interface Features {
 export type Permission = keyof Features | "canvas";
 
 /** Use the literal union from script.permissions. Omitted permissions expose only the base API. */
-export type MarkDockAPI<P extends Permission = never> = Subscription & {
+export type MarkDockAPI<P extends Permission = never, S extends Record<string, string | number | boolean> = {}> = Subscription & {
   events: Subscription & { emit(name: string, value?: unknown): Promise<void> };
   state: {
     get(key: string): Exclude<Scalar, null> | undefined;
     set(key: string, value: Scalar): void;
     subscribe(key: string, callback: (value: Scalar) => void): Unsubscribe;
   };
-} & ("events" extends P ? Features["events"] : {})
+} & (keyof S extends never ? {} : {
+  settings: {
+    get<K extends keyof S & string>(key: K): S[K];
+    onChange<K extends keyof S & string>(key: K, callback: (value: S[K]) => unknown): Unsubscribe;
+  };
+}) & ("events" extends P ? Features["events"] : {})
+  & ("media" extends P ? Features["media"] : {})
+  & (Extract<P, "canvas" | "ui"> extends never ? {} : {
+    animation: {
+      requestFrame(callback: (time: number) => unknown): number;
+      cancelFrame(id: number): void;
+      tween(duration: number, update: (progress: number) => unknown): Unsubscribe;
+    };
+  })
   & ("appearance" extends P ? Features["appearance"] : {})
   & ("bookmarks" extends P ? Features["bookmarks"] : {})
   & ("storage" extends P ? Features["storage"] : {})

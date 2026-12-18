@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { access, mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm, readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
+import { zipSync, strToU8 } from "fflate";
 import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
 
@@ -102,10 +103,43 @@ test("首页、权限、图标缓存、排序与删除保护", { timeout: 30000 
     assert.equal(res.status, status, data.error);
     return data.site;
   }
+  const themes = (method = "GET", id = "", body, headers = {}) => fetch(base + "/api/themes" + (id ? "?id=" + id : ""), {
+    method, headers: { "x-navigation": "1", cookie, "content-type": "application/zip", ...headers }, body,
+  });
+  const zip = await readFile("public/themes/linear.zip");
+  const id = createHash("sha256").update(zip).digest("hex");
+  for (const response of [await themes(), await themes("GET", id), await themes("POST", "", zip), await themes("DELETE", id)])
+    assert.equal(response.status, 401);
   await saveSite({}, 401);
   await post("category", {}, 401);
   await post("login", { password: "incorrect" }, 400);
   assert.equal((await post("login", { password })).admin, true);
+  assert.equal((await themes("POST", "", zip, { "x-navigation": "" })).status, 403);
+  assert.equal((await themes("POST", "", Buffer.from("bad"))).status, 400);
+  assert.equal((await themes("POST", "", zip, { "content-type": "text/plain" })).status, 415);
+  assert.equal((await themes("POST", "", zipSync({ "theme.json": strToU8('{"name":"foo","apiVersion":2}') }))).status, 400);
+  const uploaded = await themes("POST", "", zip);
+  assert.equal(uploaded.status, 201);
+  const first = await uploaded.json();
+  assert.equal(first.id, id);
+  assert.equal(first.size, zip.length);
+  assert.equal((await themes("POST", "", zip)).status, 200);
+  assert.deepEqual(await (await themes()).json(), [first]);
+  const another = zipSync({
+    "theme.json": strToU8(JSON.stringify({ name: first.name, apiVersion: 2 })),
+    "index.html": strToU8("<ls-search></ls-search><ls-groups><ls-category></ls-category><ls-bookmark></ls-bookmark></ls-groups><ls-dock></ls-dock>"),
+    "style.css": strToU8(""),
+  });
+  const version = await (await themes("POST", "", another)).json();
+  assert.notEqual(version.id, id);
+  assert.equal((await (await themes()).json()).length, 2);
+  const downloaded = await themes("GET", id);
+  assert.match(downloaded.headers.get("cache-control"), /no-store/);
+  assert.equal(downloaded.headers.get("content-type"), "application/zip");
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), zip);
+  assert.equal((await themes("DELETE", version.id)).status, 200);
+  assert.equal((await themes("GET", version.id)).status, 404);
+  assert.deepEqual(await (await themes()).json(), [first]);
   await saveSite({ name: "   " }, 400);
   await saveSite({ logo: new Blob(["<svg/>"], { type: "image/png" }) }, 400);
   const image = await sharp({ create: { width: 32, height: 48, channels: 3, background: "red" } })
@@ -174,6 +208,7 @@ test("首页、权限、图标缓存、排序与删除保护", { timeout: 30000 
   assert.match(await (await fetch(base, { headers: { cookie } })).text(), /仅自己可见/);
   const guest = await post("logout");
   assert.equal(guest.bookmarks.length, 2);
+  assert.equal((await themes("GET", id)).status, 401);
   await post("pin", { id: 1 }, 401);
   await post("deleteBookmark", { id: 1 }, 401);
   await post("unlock", { id: 3, password: "wrong" }, 400);

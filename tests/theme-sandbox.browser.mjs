@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { createServer } from "node:net";
@@ -10,6 +11,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
 import { chromium } from "playwright-core";
 import { strToU8, unzipSync, zipSync } from "fflate";
+
+const testPassword = process.env.MARKDOCK_TEST_PASSWORD || randomUUID();
 
 async function startStandalone(t) {
   // Same three inputs as the Docker runtime stage, with a fresh SQLite directory.
@@ -34,7 +37,8 @@ async function startStandalone(t) {
   await once(socket, "close");
   server = spawn(process.execPath, ["server.js"], {
     cwd: root, windowsHide: true, stdio: "inherit",
-    env: { ...process.env, HOSTNAME: host, PORT: String(port), DATA_DIR: resolve(root, "test-data"), SEED_DEMO: "true" },
+    env: { ...process.env, HOSTNAME: host, PORT: String(port), DATA_DIR: resolve(root, "test-data"),
+      ADMIN_PASSWORD: testPassword, SEED_DEMO: "true" },
   });
   return port;
 }
@@ -62,6 +66,96 @@ function theme(source, permissions = [], markup = "") {
   files["theme.js"] = strToU8(source);
   return { name: "v3.zip", mimeType: "application/zip", buffer: Buffer.from(zipSync(files)) };
 }
+
+test("私有主题库跨设备复用，本机独立选择，访客保留本机主题，注销隐藏私有主题", async t => {
+  if (process.env.MARKDOCK_TEST_PORT && !process.env.MARKDOCK_TEST_PASSWORD) return t.skip("测试容器未配置临时密码");
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const desktop = await browser.newPage();
+  const laptop = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  for (const page of [desktop, laptop]) {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(origin);
+  }
+  const frame = page => page.frameLocator("iframe.themeFrame");
+  const settings = '[data-action="settings"]';
+  const open = page => page.locator(settings).click();
+  const close = async page => {
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.locator("dialog[open]").waitFor({ state: "detached" });
+  };
+  const login = async page => {
+    await page.locator('[data-action="login"]').click();
+    await page.getByLabel("管理员密码").fill(testPassword);
+    await page.locator("dialog .primary").click();
+    await page.locator("dialog[open]").waitFor({ state: "detached" });
+  };
+  const select = (page, name) => page.locator(".librarySelect").filter({ hasText: name });
+  const apply = async page => {
+    await page.locator(".previewBar .primary").click();
+    await page.locator(".previewBar").waitFor({ state: "detached" });
+  };
+  const upload = (page, file) => page.getByLabel("导入主题 ZIP").setInputFiles(file);
+  const cancel = page => page.getByText("取消预览", { exact: true }).click();
+  const first = theme('MarkDock.state.set("demo", "private")');
+  const second = "public/themes/linear.zip";
+  const importedName = JSON.parse(new TextDecoder().decode(unzipSync(readFileSync(second))["theme.json"])).name;
+  await open(desktop);
+  await upload(desktop, second);
+  await cancel(desktop);
+  await open(desktop);
+  await upload(desktop, "public/themes/pixel.zip");
+  await cancel(desktop);
+  await desktop.reload();
+  await open(desktop);
+  await select(desktop, importedName).waitFor();
+  assert.equal(await desktop.locator(".librarySelect").count(), 2);
+  assert.equal(await desktop.getByText(/私有主题库/).count(), 0);
+  await close(desktop);
+  await login(desktop);
+  await open(desktop);
+  await desktop.getByLabel("管理主题 " + importedName).click();
+  await desktop.getByRole("button", { name: "存入私有库" }).click();
+  await desktop.getByText(/已同步/).waitFor();
+  await upload(desktop, first);
+  await frame(desktop).locator('[data-theme-demo="private"]').waitFor();
+  await apply(desktop);
+  await login(laptop);
+  await open(laptop);
+  await select(laptop, "沙盒测试").waitFor();
+  assert.equal(await laptop.locator(".librarySelect").count(), 2);
+  assert.equal(await laptop.locator(".themeLibrary").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  await select(laptop, importedName).click();
+  await apply(laptop);
+  for (const page of [desktop, laptop]) await page.reload();
+  await frame(desktop).locator('[data-theme-demo="private"]').waitFor();
+  await laptop.locator('iframe.themeFrame[title="' + importedName + '"]').waitFor();
+  await frame(desktop).locator('[data-action="login"]').click();
+  await desktop.locator("dialog .primary").click();
+  await desktop.locator("iframe.themeFrame").waitFor({ state: "detached" });
+  await open(desktop);
+  assert.equal(await select(desktop, "沙盒测试").count(), 0);
+  assert.equal(await desktop.getByText(/私有主题库/).count(), 0);
+  await close(desktop);
+  await frame(laptop).locator(settings).click();
+  await laptop.getByLabel("管理主题 沙盒测试").click();
+  const download = laptop.waitForEvent("download");
+  await laptop.getByRole("button", { name: "下载 ZIP" }).click();
+  assert.deepEqual(readFileSync(await (await download).path()), first.buffer);
+  await laptop.getByLabel("管理主题 沙盒测试").click();
+  await laptop.getByRole("button", { name: "删除", exact: true }).click();
+  await laptop.getByRole("button", { name: "确认删除" }).click();
+  await select(laptop, "沙盒测试").waitFor({ state: "detached" });
+  await close(laptop);
+  await login(desktop);
+  await open(desktop);
+  await desktop.getByText(/无法恢复主题/).waitFor();
+  assert.equal(await select(desktop, "沙盒测试").count(), 0);
+  assert.deepEqual(errors, []);
+});
 
 test("生产包在仅允许本站请求的 Chromium 内运行 v3，预览、缓存、超时和安全模式互不影响", async (t) => {
   const origin = await testOrigin(t);
@@ -202,6 +296,123 @@ test("主题 API 在真实 Worker 中更新页面，预览隔离，停用、重�
   assert.ok(await button.isDisabled());
   await frame.locator(".ls-open").first().waitFor();
   assert.deepEqual(errors, []);
+});
+
+test("高级交互在真实 Worker 中加载本地模块、响应设置、隔离预览、重启并控制包内音频", async t => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [], workers = [], external = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("worker", worker => workers.push(worker));
+  await page.context().route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    external.push(url.href);
+    return route.abort();
+  });
+  const sample = theme(`
+    import { format } from "./scripts/count.js";
+    const { settings, ui, on, audio, state, animation } = MarkDock;
+    const render = () => ui.setText("summary", format(settings.get("size"), settings.get("show"), settings.get("color")));
+    render();
+    for (const key of ["size", "show", "color"]) settings.onChange(key, render);
+    ui.create("panel", "song-button", "button", "播放音频");
+    audio.play("song");
+    on("action:song-button", () => {
+      audio.setVolume("song", 0.25);
+      audio.play("song");
+      ui.remove("song-button");
+    });
+    on("action:broken", () => { throw Error("failure"); });
+    setTimeout(() => state.set("timeout", true), 25);
+    animation.tween(50, p => state.set("animated", p));
+    console.log("module ok");
+  `, ["ui", "events", "media"], `
+    <div style="padding:40px">
+      <span data-theme-id="summary">静态</span><div data-theme-id="panel"></div>
+      <ls-button name="broken">触发异常</ls-button>
+      <audio id="song" src="assets/test.wav" controls loop></audio>
+    </div>`);
+  const files = unzipSync(sample.buffer);
+  const meta = JSON.parse(new TextDecoder().decode(files["theme.json"]));
+  meta.settings = [
+    { key: "size", label: "星星数量", type: "slider", min: 1, max: 10, default: 3 },
+    { key: "show", label: "显示星星", type: "switch", default: true },
+    { key: "color", label: "星星颜色", type: "color", default: "#ffffff" },
+  ];
+  files["theme.json"] = strToU8(JSON.stringify(meta));
+  files["scripts/count.js"] = strToU8('export const format = (...values) => values.join("|")');
+  // A one-second silent mono PCM clip.
+  const wav = Buffer.alloc(8044, 128);
+  Buffer.from("52494646641f000057415645666d74201000000001000100401f0000401f00000100080064617461401f0000", "hex").copy(wav);
+  files["assets/test.wav"] = wav;
+  sample.buffer = Buffer.from(zipSync(files));
+  const frame = page.frameLocator("iframe.themeFrame");
+  const settings = '[data-action="settings"]';
+  const open = () => frame.locator(settings).click();
+  const close = () => page.getByRole("button", { name: "关闭", exact: true }).click();
+  const upload = async () => {
+    await page.locator(settings).click();
+    await page.getByLabel("导入主题 ZIP").setInputFiles(sample);
+  };
+  const saved = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("markdock.settings.")).length);
+  const summary = text => frame.locator('[data-theme-id="summary"]').filter({ hasText: text }).waitFor();
+  const player = frame.locator("#song");
+  const button = frame.locator('[data-theme-action="song-button"]');
+  await page.goto(origin);
+  await upload();
+  await summary("3|true|#ffffff");
+  await frame.locator('.ls-page[data-theme-timeout="true"][data-theme-animated="1"]').waitFor();
+  assert.ok(await player.evaluate(el => el.paused));
+  await button.click();
+  await button.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.querySelector("iframe.themeFrame").contentDocument.querySelector("#song")?.paused === false);
+  assert.equal(await player.evaluate(el => el.volume), 0.25);
+  await open();
+  await page.getByLabel("显示星星").uncheck();
+  await summary("3|false|#ffffff");
+  assert.equal(await saved(), 0);
+  await close();
+  await page.getByText("取消预览", { exact: true }).click();
+  await upload();
+  await summary("3|true|#ffffff");
+  await open();
+  await page.getByRole("slider", { name: "星星数量" }).press("End");
+  await page.getByLabel("星星颜色").fill("#abcdef");
+  await summary("10|true|#abcdef");
+  await page.getByText("主题开发者工具", { exact: true }).click();
+  await page.getByLabel("脚本日志").filter({ hasText: "module ok" }).waitFor();
+  assert.equal(workers.length, 2);
+  await close();
+  await page.getByText("应用主题", { exact: true }).click();
+  await page.locator(".previewBar").waitFor({ state: "detached" });
+  assert.equal(await saved(), 1);
+  assert.equal(workers.length, 2);
+  await page.reload();
+  await summary("10|true|#abcdef");
+  await open();
+  await page.getByRole("button", { name: "恢复默认", exact: true }).click();
+  await summary("3|true|#ffffff");
+  assert.equal(await saved(), 0);
+  await page.getByText("主题开发者工具", { exact: true }).click();
+  await page.getByRole("button", { name: "停止脚本" }).click();
+  await summary("静态");
+  assert.equal(await button.count(), 0);
+  assert.ok(await page.getByLabel("启用主题脚本").isChecked());
+  await page.getByRole("button", { name: "重启脚本" }).click();
+  await summary("3|true|#ffffff");
+  assert.equal(workers.length, 4);
+  await close();
+  await frame.locator('[data-theme-action="broken"]').click();
+  await summary("静态");
+  await open();
+  await page.getByText("主题开发者工具", { exact: true }).click();
+  await page.getByText(/action:broken/).waitFor();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(external, []);
 });
 
 test("离屏画布绘制真实像素，按帧暂停恢复，指针按 CSS 比例换算，停用与异常移除画布", async (t) => {

@@ -3,6 +3,7 @@ import { maxDuration, maxStartupBytes, sizes, startupColor, startupImage, startu
 import type { Assets } from "./assets.ts";
 
 export const activeKey = "markdock.activeTheme";
+export const privateKey = "markdock.privateTheme";
 export const backgroundKey = "markdock.themeBackground";
 export const storageKey = "markdock.zip";
 export const themeDB = { name: "markdock.themes", version: 1, store: "packages" };
@@ -43,11 +44,13 @@ export const startupScript = `(() => {
     try { dark = JSON.parse(read("markdock"))?.dark === true; } catch {}
     if (dark) root.dataset.startDark = "";
     if (new URLSearchParams(location.search).has("safe")) return;
-    const active = read("${activeKey}");
-    if (active !== "pixel" && active !== "custom") return;
+    // Hold the initial board until React resolves the session and the selected package.
+    const privateSelection = /^[a-f0-9]{64}$/.test(localStorage.getItem("${privateKey}"));
+    const active = read("${activeKey}") || (privateSelection ? "private" : "");
+    if (active !== "pixel" && active !== "custom" && active !== "private") return;
     const pixel = active === "pixel";
     const key = pixel ? "pixel" : localStorage.getItem("${storageKey}");
-    const validKey = pixel || /^idb:[0-9]{1,8}:[0-9]{1,10}$/.test(key);
+    const validKey = active !== "private" && (pixel || /^idb:([0-9]{1,8}:[0-9]{1,10}|[a-f0-9]{64})$/.test(key));
     const set = (name, value) => root.style.setProperty(name, value);
     const hex = value => typeof value === "string" && ${startupColor}.test(value);
     const percent = value => Number.isInteger(value) && value >= 0 && value <= 100;

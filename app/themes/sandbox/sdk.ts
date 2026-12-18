@@ -1,5 +1,5 @@
 import { canvasSdk } from "./canvasSdk.ts";
-import { logLength, maxChanges, maxLogs } from "./protocol.ts";
+import { logLength, maxChanges, maxLogs, maxTimers } from "./protocol.ts";
 
 // This source runs entirely inside QuickJS. Only dispatch and flush handles leave its closure.
 // The host validates serialized output even if a script modifies the guest's built-ins.
@@ -39,7 +39,7 @@ export const sdk = String.raw`
     for (const fn of [...(listeners.get(name) || [])]) await fn(value);
   }
   function emit(name, value) {
-    if (["ready","suspend","resume","dispose","time","viewport","pointermove","bookmarks","appearance","frame","canvas"].includes(name))
+    if (["ready","suspend","resume","dispose","time","viewport","pointermove","bookmarks","appearance","frame","canvas","timer","settings"].includes(name))
       throw new Error("Reserved event");
     return notify(check(name), value);
   }
@@ -69,6 +69,10 @@ export const sdk = String.raw`
     });
     const setClass = (id, key, value) => change({ op: "class", id: check(id), key: check(key), value });
     api.ui = {
+      create(parent, id, tag, text) {
+        change({ op: "create", parent: check(parent), id: check(id), tag, value: String(text) });
+      },
+      remove: id => change({ op: "remove", id: check(id) }),
       setText, setStyle, addClass: (id, key) => setClass(id, key, true),
       removeClass: (id, key) => setClass(id, key, false),
       toggle: (id, key, enabled) => setClass(id, key, !!enabled),
@@ -82,7 +86,53 @@ export const sdk = String.raw`
     remove(key) { delete values[check(key)]; dirty = true },
     clear() { for (const key of Object.keys(values)) delete values[key]; dirty = true }
   };
-  if (allowed("events")) api.viewport = config.viewport;
+  if (config.settings) {
+    const settings = Object.assign(Object.create(null), config.settings);
+    api.settings = {
+      get: key => settings[check(key)],
+      onChange: (key, fn) => on("settings:" + check(key), fn)
+    };
+    config.settings = settings;
+  }
+  if (allowed("media")) {
+    for (const kind of ["audio", "video"]) {
+      const send = (id, command, value = 0) => change({ op: "media", kind, id: check(id), command, value });
+      api[kind] = {
+        play: id => send(id, "play"), pause: id => send(id, "pause"),
+        seek: (id, seconds) => send(id, "seek", seconds),
+        setVolume: (id, volume) => send(id, "volume", volume)
+      };
+    }
+  }
+  const timers = new Map();
+  if (allowed("events")) {
+    api.viewport = config.viewport;
+    let timerId = 0;
+    function schedule(fn, ms = 0, repeat, args) {
+      if (typeof fn !== "function" || !Number.isFinite(ms) || timers.size >= ${maxTimers})
+        throw new TypeError("Invalid timer");
+      const delay = Math.max(16, Math.min(86400000, Math.round(ms)));
+      timers.set(++timerId, { fn, args, due: Date.now() + delay, interval: repeat ? delay : 0 });
+      return timerId;
+    }
+    globalThis.setTimeout = (fn, ms, ...args) => schedule(fn, ms, false, args);
+    globalThis.setInterval = (fn, ms, ...args) => schedule(fn, ms, true, args);
+    globalThis.clearTimeout = globalThis.clearInterval = id => { timers.delete(id) };
+    api.timer = { setTimeout, setInterval, clearTimeout, clearInterval };
+  }
+  async function runTimers(now) {
+    for (const [id, timer] of [...timers]) {
+      if (timer.due > now || !timers.has(id)) continue;
+      if (timer.interval) timer.due = now + timer.interval;
+      else timers.delete(id);
+      await timer.fn(...timer.args);
+    }
+  }
+  async function updateSettings(next) {
+    const updates = Object.entries(next).filter(([key, value]) => config.settings[key] !== value);
+    Object.assign(config.settings, next);
+    for (const [key, value] of updates) await notify("settings:" + key, value);
+  }
   if (allowed("appearance")) api.appearance = config.appearance;
   if (allowed("bookmarks")) api.bookmarks = {
     count: () => config.bookmarks.bookmarks,
@@ -100,6 +150,8 @@ export const sdk = String.raw`
     dispatch(json) {
       const { name, value, canvasSize } = parse(json);
       if (name === "viewport" && canvasSize) for (const resize of resizers) resize(canvasSize);
+      if (name === "timer") return runTimers(value);
+      if (name === "settings") return updateSettings(value);
       if (name === "frame") return animate(value);
       if (name === "canvas") {
         const { index, ...event } = value;
@@ -117,6 +169,7 @@ export const sdk = String.raw`
       const storage = dirty ? stringify(values) : undefined;
       dirty = false;
       return stringify({ type: "complete", changes: changes.splice(0), logs: logs.splice(0), watch, storage,
+        timers: timers.size ? { count: timers.size, due: Math.min(...[...timers.values()].map(t => t.due)) } : undefined,
         draw: draw.length ? draw.splice(0) : undefined });
     }
   };

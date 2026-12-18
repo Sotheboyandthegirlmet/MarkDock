@@ -69,6 +69,15 @@ export function database() {
         PRAGMA user_version = 3;
       `);
     }
+    if (db.prepare("PRAGMA user_version").get()?.user_version === 3) {
+      db.exec(`
+        CREATE TABLE themes (
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL,
+          created INTEGER NOT NULL, package BLOB NOT NULL
+        );
+        PRAGMA user_version = 4;
+      `);
+    }
     db.exec("COMMIT");
     connection = db;
     return db;
