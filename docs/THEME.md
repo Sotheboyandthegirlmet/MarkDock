@@ -8,7 +8,7 @@
 
 > 按需使用下文的动态主题 API。在文本中放置时间占位符，在 CSS 中读取 .ls-page 的数据属性和变量。为动态装饰保留静态回退，尊重减少动态效果偏好。
 
-> 若需要重新排列导航按钮、菜单项内部元素或提示内容，请在 components/ 下只提供需要替换的 HTML 模板。菜单项使用 ls-menu-items 循环，保留系统提供的操作名称和设置入口。请勿自行添加管理操作或编写登录弹窗。
+> 若需要重新排列导航按钮、菜单项内部元素或提示内容，请在 components/ 下只提供需要替换的 HTML 模板。菜单项使用 ls-menu-items 循环，保留系统提供的操作名称和设置入口。使用 ls-command 调用现有菜单操作。弹窗布局只使用 dialogs/ 下的受控插槽，禁止自制密码框。
 
 > 在 theme.json 中用 tokens 设置系统弹窗、表单和主题组件共用的配色、圆角、边框与阴影。用 tokens.dark 补充深色模式差异。颜色写成六位十六进制值，长度使用整数 px。请检查正文、删除提示和焦点在两种模式下都能看清。
 
@@ -220,11 +220,11 @@ v2 可选用 `theme.json` 的 `system`。下例能直接替换最小主题的配
 </nav>
 ```
 
-上面八个操作在 v1 和 v2 中均可用。v2 还支持 `search` 聚焦搜索框、`toggle-dark` 切换明暗模式、`add` 弹出新建菜单。`index.html` 中的操作标签只接受纯文本，不能放在分组内。账户按钮根据登录状态打开登录或退出对话框。新增操作始终受系统权限控制。
+上面八个操作在 v1 和 v2 中均可用。v2 还支持 `search` 聚焦搜索框、`toggle-dark` 切换明暗模式、`add` 弹出新建菜单。v2 的首页操作可以包含普通元素、图标和条件内容。全局操作放在分组外。账户按钮根据登录状态打开登录或退出对话框。新增操作始终受系统权限控制。
 
 ## 组件 HTML 模板
 
-在 v2 主题的 ZIP 根目录添加 `components/`，只放需要改动的文件。每个文件是一个 HTML 片段。省略文件就沿用该组件的默认结构，已有 CSS 仍然生效。示例见[像素背包的六个模板](../themes/pixel/components/)。
+在 v2 主题的 ZIP 根目录添加 `components/`，只放需要改动的文件。每个文件是一个 HTML 片段。省略文件就沿用该组件的默认结构，已有 CSS 仍然生效。示例见[像素背包的组件模板](../themes/pixel/components/)。
 
 | 可选文件 | 替换范围 |
 | --- | --- |
@@ -262,7 +262,7 @@ v2 可选用 `theme.json` 的 `system`。下例能直接替换最小主题的配
 
 ### 菜单模板
 
-四种菜单文件共用下列语法。每个文件必须有且仅有一个位于条件外的 `ls-menu-items`，内部必须保留不受条件限制的 `{{ item.label }}`。系统按当前权限生成按钮和分隔线。模板只能布置每个按钮的内容，不能添加、删除或重排操作。
+四种菜单文件共用下列语法。每个文件必须有一个无名称的 `ls-menu-items` 作为剩余操作的入口。还可加具名循环，例如 `<ls-menu-items name="open copy">{{ item.label }}</ls-menu-items>`，按指定顺序把打开和复制操作放在同一组。操作名不能重复，当前不可用的操作不会显示。分组时原有分隔线不再生成，可在组之间添加 `<hr>`。所有循环须放在条件外，不能嵌套，内部必须保留不受条件限制的 `{{ item.label }}`。
 
 ```html
 <header class="ls-menu-title">{{ menu.title }}</header>
@@ -350,12 +350,109 @@ v2 可选用 `theme.json` 的 `system`。下例能直接替换最小主题的配
 | --- | --- |
 | `ls-search` | 必须有一个，放在分组外。支持 Ctrl / Cmd + K |
 | `ls-groups` | 必须有一个。子内容按可见分组重复，置顶组排第一，实际元素为 section.ls-group |
-| `ls-category` | 分组内必须有一个，纯文本。点击折叠，右键管理。可用 `{{ name }}`、`{{ count }}` |
+| `ls-category` | 分组内必须有一个，v2 可包含图标和文字。点击折叠，右键管理。可用 `{{ name }}`、`{{ count }}` |
 | `ls-bookmark` | 分组内必须有一个，按书签重复。生成 article 和 .ls-open 按钮，可用 `{{ name }}`、`{{ description }}` |
 | `ls-favicon` | 放在书签内，使用系统图标或占位。不会向主题提供书签 URL |
 | `ls-if` | name 可取 admin、pinned、starred、locked、private。条件成立时显示内部内容。搜索、分组、分类、书签循环和系统导航不能放在条件里 |
 
 `{{ site.name }}` 和 `{{ site.description }}` 分别读取管理员在「站点设置」中保存的名称和描述。占位符只输出文本，不支持表达式或属性插值。请让 .ls-menu、.ls-group-menu 和 .grip 保持可见可用。不要在主题中放置登录或密码输入框。密码书签解锁前不会提供真实描述或图标。
+
+## 重排首页与状态
+
+[Linear 双布局源码](../themes/linear/)和[可导入 ZIP](../public/themes/linear.zip)展示了用同一套模板切换极简首页、经典侧栏、卡片和列表的做法。[像素背包](../themes/pixel/)演示了不同的结构、弹窗分组和空状态。两套主题都使用 `apiVersion: 2`，无需 JavaScript。
+
+### 首页组件
+
+首页保留原有的搜索、分类、书签循环入口。有对应文件时由组件模板接管内容，入口上的类仍分别应用到输入框、折叠按钮和打开按钮。下面每行列出的必需标签均须恰好出现一次，不能被条件包裹。操作按钮之间不能嵌套。
+
+| 文件 | 必需标签 | 可选内容 |
+|---|---|---|
+| `components/search.html` | `ls-input` | `ls-clear` 有搜索词时才显示，点击后清空并聚焦 |
+| `components/category.html` | `ls-toggle`、`ls-more` | 分类图标 `ls-symbol`、分类操作和统计 |
+| `components/bookmark.html` | `ls-open`、`ls-more`、`ls-grip` | 书签图标 `ls-favicon`、状态和书签操作 |
+
+例如在书签卡片中将手柄放到最前面，把编辑放到独立区域。仅在当前用户具有对应权限时出现编辑按钮。系统负责实际拖拽和键盘操作，不能排序时手柄不生成。循环模板不能包含固定 id 或播放器。
+
+```html
+<ls-grip class="handle">⠿</ls-grip>
+<ls-open>
+  <ls-favicon></ls-favicon>
+  <strong>{{ name }}</strong>
+  <ls-if name="locked">需要密码</ls-if>
+</ls-open>
+<div class="tools">
+  <ls-command name="edit"></ls-command>
+  <ls-more>更多</ls-more>
+</div>
+```
+
+首页用 `ls-logo` 显示系统提供的站点标志。用 `ls-categories` 独立遍历分类目录，目录包含当前用户可见的完整分类列表，不跟随搜索词缩减。目录里的 `ls-filter` 切换筛选，`ls-jump` 跳到对应分组，`ls-symbol` 显示图标。目录不能嵌套。以下片段可放在最小主题的 `main` 前。
+
+```html
+<aside>
+  <ls-action name="all">全部 {{ total.bookmarks }}</ls-action>
+  <ls-categories>
+    <ls-filter><ls-symbol></ls-symbol>{{ name }} · {{ count }}</ls-filter>
+    <ls-jump>定位</ls-jump>
+  </ls-categories>
+</aside>
+```
+
+### 操作、数据和条件
+
+- `ls-action` 新增 `clear`、`sidebar`、`layout`、`site`、`sort-default`、`sort-name`、`sort-latest`、`sort-categories`、`sort-pinned`。侧栏和布局按钮负责切换状态，实际排版由 CSS 决定。站点设置和管理排序仅向管理员显示。
+- `ls-command` 必须为空，使用系统图标、操作名称和事件。书签可用 `open copy pin move-first sort-bookmarks star edit delete`。分类可用 `toggle-category add-bookmark sort-bookmarks sort-categories edit delete`。系统只渲染当前右键菜单中存在的操作。删除依然需要系统确认，密码书签仍需解锁。
+- 文本可用 `{{ site.title }}`、`{{ page.title }}`、`{{ page.query }}`、`{{ page.sort }}`、`{{ page.count }}`（匹配数），以及 `total.bookmarks total.categories total.starred total.pinned`（当前权限下的总数）。循环内还有 `index`（从 1 起）、`category.name category.symbol bookmark.name bookmark.initial bookmark.access`。菜单项可用 `item.action`，操作按钮内可用 `action.label`。所有值只输出文本。
+- `ls-if` 新增 `guest dark light preview pending searching idle descriptions has-description has-pins has-bookmarks has-categories`。筛选、排序和布局条件为 `all filter-starred filter-category sort-default sort-name sort-latest sidebar grid list`。循环内支持 `selected collapsed expanded draggable empty-group first last`。操作按钮内可用 `active`。
+- `.ls-page` 提供 `data-layout="grid|list"`、`data-filter="all|starred|category"`、`data-sort="default|name|latest"` 和布尔属性 `data-searching data-sidebar data-pending`，布尔值写成字符串 `true` 或 `false`。分组有 `data-pinned data-collapsed data-empty`，目录项有 `data-selected`。
+
+### 状态模板
+
+放在 ZIP 根目录的 `states/` 下。主题页模板与首页共用样式、时间和条件，支持 `ls-action`。缺少专用的无结果或无星标模板时，优先复用 `empty.html`，再回退系统提示。
+
+| 文件 | 显示时机 |
+|---|---|
+| `empty.html` | 无可见分组 |
+| `empty-group.html` | 空分类展开，可放 `<ls-command name="add-bookmark"></ls-command>` |
+| `no-results.html` | 搜索没有匹配结果 |
+| `no-starred.html` | 星标筛选为空 |
+| `loading.html` | 已挂载的主题正等待业务请求或主题操作。首次解包前仍使用启动背景 |
+
+## 系统布局插槽
+
+系统布局只描述控件位置。文件只接受空的 `<ls-slot name="字段名"></ls-slot>`、横向自适应的 `ls-row`、纵向的 `ls-stack`、带边框的 `ls-panel` 和空分隔线 `ls-rule`。每份最多 40 个元素，容器嵌套最多 5 层。禁止加入任意文字、HTML、样式或事件。外观通过 `system` 配置。已有表单控件、焦点、错误信息和事件绑定均由系统提供。
+
+例如在 `dialogs/bookmark.html` 中把分类、权限和密码放入同一个面板，描述放在面板下方。
+
+```html
+<ls-slot name="name"></ls-slot>
+<ls-slot name="url"></ls-slot>
+<ls-panel>
+  <ls-row>
+    <ls-slot name="category"></ls-slot>
+    <ls-slot name="access"></ls-slot>
+  </ls-row>
+  <ls-slot name="password"></ls-slot>
+</ls-panel>
+<ls-slot name="description"></ls-slot>
+```
+
+每个字段只能出现一次。建议省略公共的 `header` 和 `actions`，系统会在首尾补齐。其余遗漏字段按默认顺序补在自定义内容之后。没有权限或条件不满足的控件保持隐藏。显式排版时，标题必须排第一，操作区必须排最后。设置和复制弹窗没有操作区。
+
+| 文件 | 可排列字段 |
+|---|---|
+| `dialogs/bookmark.html` | `name url description category access password` |
+| `dialogs/category.html` | `name symbol` |
+| `dialogs/site.html` | `hint logo name title description` |
+| `dialogs/settings.html` | `site themes files display colors descriptions dark` |
+| `dialogs/sort.html` | `help items` |
+| `dialogs/login.html`、`dialogs/unlock.html` | `hint password` |
+| `dialogs/logout.html`、`dialogs/deleteCategory.html`、`dialogs/deleteBookmark.html` | `hint` |
+| `dialogs/copy.html` | `url` |
+| `states/preview.html` | `move name cancel apply`，取消必须在应用之前 |
+| `states/error.html` | `message`，主页面独立错误提示 |
+
+预览和错误布局同样留在主页面。模板不会得到密码、真实书签地址、确认文案的改写权或外部网络访问权。右上角的独立设置入口、键盘操作、菜单定位、拖拽容器和故障恢复由 MarkDock 维护。
 
 ## 动态主题 API
 
@@ -450,7 +547,7 @@ v1 和 v2 都可直接在 `index.html` 和 `style.css` 中引用。预览和应�
 
 ## 原生标签与本地媒体
 
-下面的扩展适用于 v2 的 `index.html` 和六个组件模板。原有 `ls-*` 标签继续使用各自的属性和嵌套规则。比如，导航模板的操作按钮可以放图片或 SVG，首页的 `ls-action` 仍只接受文字。
+下面的扩展适用于 v2 的首页、组件与主题页状态模板。主页面的弹窗和状态布局仅使用系统插槽。
 
 ### 标签与属性
 
@@ -528,7 +625,7 @@ CSS 支持本地图片和 WOFF2、WOFF、TTF、OTF 字体。多倍图使用下�
 - v1 和 v2 共用的基础标签有 div、main、header、footer、section、nav、aside、h1 至 h3、p、span、strong、em、small、b、i、ul、li、br、hr。基础属性为 class，ls-action、ls-if 和组件内的 ls-icon 可额外使用 name。v2 的原生标签扩展见上节。
 - class 支持英文字母、数字、下划线、冒号、点、斜线和连字符。支持 `sm:`、`md:`、`hover:` 等常规变体。最多 400 个不同类，每个类不超过 96 个字符，不支持方括号任意值。自定义规则请写入 style.css。主题不依赖外部 Tailwind 服务。
 - `assets/` 文件名用英文字母、数字、下划线、短横线和小写扩展名。不要嵌套目录。v1 只允许 PNG、JPG、WebP 和 WOFF2，通过 CSS 的 `url(assets/bg.webp)` 引用。样式不支持反斜杠转义、@import 或外部资源。CSS 内展开的资源引用合计最多 6 MiB。
-- 普通文件压缩后含 ZIP 目录开销最多 1 MiB，解压后最多 3 MiB。v2 音视频合计另有 8 MiB，整包最多 9 MiB。超过 1 MiB 的主题需要 IndexedDB 才能保存。ZIP 最多 40 个条目，每个文本文件（包括 SVG）上限 64 KiB。
+- 普通文件压缩后含 ZIP 目录开销最多 1 MiB，解压后最多 3 MiB。v2 音视频合计另有 8 MiB，整包最多 9 MiB。超过 1 MiB 的主题需要 IndexedDB 才能保存。ZIP 最多 72 个条目，每个文本文件（包括 SVG）上限 64 KiB。
 - 每份模板最多 200 个元素，嵌套最多 20 层。首页和组件共用 400 个不同类的限额。禁止脚本文件、事件处理器、表单、任意链接和嵌入式页面。只导入可信的主题。
 - 当前浏览器保留最近应用的一份自定义包，应用新的自定义包会替换旧包。预览不替换旧包。书签操作会使用真实数据，取消预览不会撤销书签操作。
 

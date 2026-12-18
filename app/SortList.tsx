@@ -1,5 +1,7 @@
 "use client";
 
+import { arrange } from "./themes/HostLayout";
+import type { Layout } from "./themes/layouts";
 import { useId, useState } from "react";
 import {
   DndContext,
@@ -24,14 +26,30 @@ type Item = { id: number; name: string };
 export function SortableCard({
   item,
   children,
+  renderCard,
   onMenu,
 }: {
   item: Item;
-  children: React.ReactNode;
+  children?: React.ReactNode;
+  renderCard?: (grip: (className: string, content: React.ReactNode) => React.ReactNode) => React.ReactNode;
   onMenu: React.MouseEventHandler;
 }) {
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id });
+  function grip(className = "", content: React.ReactNode = null) {
+    return (
+      <button
+        className={("icon grip " + className).trim()}
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        aria-label={"拖动排序 " + item.name}
+        title="拖动排序"
+      >
+        {content ?? <GripVertical size={15} />}
+      </button>
+    );
+  }
   return (
     <article
       ref={setNodeRef}
@@ -39,17 +57,7 @@ export function SortableCard({
       {...contextMenuProps(onMenu)}
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
-      {children}
-      <button
-        className="icon grip"
-        ref={setActivatorNodeRef}
-        {...attributes}
-        {...listeners}
-        aria-label={"拖动排序 " + item.name}
-        title="拖动排序"
-      >
-        <GripVertical size={15} />
-      </button>
+      {renderCard ? renderCard(grip) : <>{children}{grip()}</>}
     </article>
   );
 }
@@ -101,20 +109,26 @@ export function SortArea({
     </DndContext>
   );
 }
-export default function SortList({ items }: { items: Item[] }) {
+export default function SortList({ items, layout, fields }: { items: Item[]; layout?: Layout; fields: Record<string, React.ReactNode> }) {
   const [ids, setIds] = useState(items.map((item) => item.id));
   const byId = new Map(items.map((item) => [item.id, item]));
   return (
     <>
       <input type="hidden" name="order" value={JSON.stringify(ids)} />
-      <p>拖动调整顺序，或用空格键选中后按方向键移动。</p>
-      <SortArea ids={ids} move={setIds}>
-        <div className="sortRows">
-          {ids.map((id) => (
-            <Row key={id} item={byId.get(id)!} />
-          ))}
-        </div>
-      </SortArea>
+      {arrange(layout, {
+        header: fields.header,
+        help: <p>拖动调整顺序，或用空格键选中后按方向键移动。</p>,
+        items: (
+          <SortArea ids={ids} move={setIds}>
+            <div className="sortRows">
+              {ids.map((id) => (
+                <Row key={id} item={byId.get(id)!} />
+              ))}
+            </div>
+          </SortArea>
+        ),
+        actions: fields.actions,
+      })}
     </>
   );
 }

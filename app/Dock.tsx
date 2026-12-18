@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
 import {
   ArrowUpDown, Bookmark, Check, FolderPlus, Folders, House, LayoutGrid, List, LogOut, Moon, Plus,
-  Search, Settings2, Star, Sun, UserRound,
+  Search, Settings2, PanelLeft, X, Globe, Star, Sun, UserRound,
 } from "lucide-react";
 import type { Menu } from "./ContextMenu";
 
@@ -12,6 +12,8 @@ export type Actions = {
   sortLabel: string;
   admin: boolean;
   dark: boolean;
+  layout: string;
+  sidebar: boolean;
   menu?: Menu["kind"];
 };
 
@@ -21,12 +23,15 @@ export function actionProps(actions: Actions, name: string) {
   const active =
     name === "all" || name === "starred" ? actions.filter === name :
     name === "sort" ? actions.sort !== "default" :
+    name === "sidebar" ? actions.sidebar :
+    name === "layout" ? actions.layout === "list" :
+    name.startsWith("sort-") ? name === "sort-" + actions.sort :
     name === "login" ? actions.admin :
     name === "toggle-dark" ? actions.dark : false;
   return {
     "data-action": name,
     "data-active": active,
-    "aria-pressed": ["all", "starred", "toggle-dark"].includes(name) ? active : undefined,
+    "aria-pressed": ["all", "starred", "toggle-dark", "layout", "sidebar", "sort-default", "sort-name", "sort-latest"].includes(name) ? active : undefined,
     "aria-haspopup": popup ? "menu" as const : undefined,
     "aria-expanded": popup ? actions.menu === name : undefined,
     onClick: (event: MouseEvent) => actions.run(name, event),
@@ -46,6 +51,14 @@ export function dockCommands(actions: Actions, layout?: string) {
     "toggle-dark": { icon: actions.dark ? Sun : Moon, label: "切换明暗模式" },
     settings: { icon: Settings2, label: "外观设置" },
     login: { icon: actions.admin ? LogOut : UserRound, label: actions.admin ? "退出登录" : "管理员登录" },
+    sidebar: { icon: PanelLeft, label: actions.sidebar ? "收起侧栏" : "展开侧栏" },
+    clear: { icon: X, label: "清空搜索" },
+    site: { icon: Globe, label: "站点设置" },
+    "sort-default": { icon: ArrowUpDown, label: "自定义排序" },
+    "sort-name": { icon: ArrowUpDown, label: "按名称排序" },
+    "sort-latest": { icon: ArrowUpDown, label: "最新添加" },
+    "sort-categories": { icon: ArrowUpDown, label: "分类排序" },
+    "sort-pinned": { icon: ArrowUpDown, label: "置顶排序" },
     layout: { icon: layout === "grid" ? List : LayoutGrid, label: layout === "grid" ? "紧凑列表" : "卡片布局" },
   };
 }

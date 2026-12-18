@@ -1,6 +1,6 @@
 "use client";
 import {
-  createElement, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  createElement, Fragment, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode, type RefObject, type MouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -20,19 +20,37 @@ type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boo
 type ComponentData = {
   message?: string;
   title?: string;
-  rows?: (content: (item: MenuItem) => ReactNode, className: string) => ReactNode;
+  rows?: (content: (item: MenuItem) => ReactNode, className: string, names?: string[], reserved?: Set<string>) => ReactNode;
+  reserved?: Set<string>;
   item?: MenuItem;
   action?: keyof ReturnType<typeof dockCommands>;
 };
 export type RenderComponent = (name: ComponentName, data?: ComponentData) => ReactNode;
 
-type RenderScope = { group?: Group; book?: Bookmark; data?: ComponentData };
+type RenderScope = {
+  group?: Group;
+  book?: Bookmark;
+  index?: number;
+  total?: number;
+  data?: ComponentData;
+  slotClass?: string;
+  grip?: (className: string, children: ReactNode) => ReactNode;
+};
 
 type Props = {
   theme: Theme;
   site: Site;
   frame: RefObject<HTMLIFrameElement | null>;
   groups: Group[];
+  categories: Category[];
+  bookmarks: Bookmark[];
+  title: string;
+  matches: number;
+  pending: boolean;
+  choose: (id: number) => void;
+  jump: (category: Category) => void;
+  symbol: (category: Category) => ReactNode;
+  command: (name: string, category: Category, book?: Bookmark) => MenuItem | undefined;
   admin: boolean;
   dark: boolean;
   accent: string;
@@ -121,10 +139,44 @@ export default function ThemePage(props: Props) {
     return cleanup;
   }, [body, clock, theme]);
 
-  const commands = dockCommands(props.actions);
+  const { actions, bookmarks, categories, pending } = props;
+  const commands = dockCommands(actions, actions.layout);
+  const starred = bookmarks.filter((b) => b.starred).length;
+  const pinned = bookmarks.filter((b) => b.pin !== null).length;
+  const directory = useMemo(() => {
+    if (!theme.root.querySelector("ls-categories")) return [];
+    const byId = new Map<number, Bookmark[]>();
+    for (const b of bookmarks) {
+      if (!byId.has(b.category)) byId.set(b.category, []);
+      byId.get(b.category)!.push(b);
+    }
+    return categories.map((cat) => ({ cat, items: byId.get(cat.id) ?? [], hidden: false, draggable: false }));
+  }, [bookmarks, categories, theme]);
+  function searchInput(className: string) {
+    return <input type="search" aria-label="搜索书签" className={className} ref={props.search}
+      autoComplete="off" placeholder="搜索书签…" value={query} onChange={(e) => props.setQuery(e.target.value)} />;
+  }
+  function empty() {
+    const favorite = actions.filter === "starred";
+    const component = query ? "states/no-results" : favorite ? "states/no-starred" : "states/empty";
+    const template = theme.components[component] ?? theme.components["states/empty"];
+    if (template) return render(template);
+    const message = query ? "没有找到相关书签" : favorite && theme.apiVersion === 2 ? "暂无星标书签" : "暂无书签";
+    if (theme.apiVersion === 1) return <p className="ls-empty">{message}</p>;
+    return <div className="ls-empty">{message}
+      {!query && actions.filter === "all" &&
+        <button className="ls-empty-action" {...actionProps(actions, "add-category")}>新建分类</button>}
+    </div>;
+  }
   const renderComponent: RenderComponent = (name, data = {}) => {
     const root = theme.components[name];
-    return root ? render(root, { data }) : null;
+    if (!root) return null;
+    if (data.rows) {
+      const named = Array.from(root.querySelectorAll("ls-menu-items[name]"));
+      const reserved = new Set(named.flatMap((loop) => loop.getAttribute("name")!.trim().split(/\s+/)));
+      return render(root, { data: { ...data, reserved } });
+    }
+    return render(root, { data });
   };
   function render(parent: ParentNode, scope: RenderScope = {}): ReactNode {
     const { group, book, data } = scope;
@@ -135,6 +187,21 @@ export default function ThemePage(props: Props) {
         if (!text.includes("{{")) return text;
         const fields = new Map([
           ["site.name", props.site.name],
+          ["site.title", props.site.title || props.site.name],
+          ["page.title", props.title],
+          ["page.query", query],
+          ["page.sort", actions.sortLabel],
+          ["page.count", String(props.matches)],
+          ["total.bookmarks", String(bookmarks.length)],
+          ["total.categories", String(categories.length)],
+          ["total.starred", String(starred)],
+          ["total.pinned", String(pinned)],
+          ["category.name", c?.name],
+          ["category.symbol", c?.symbol],
+          ["bookmark.name", book?.name],
+          ["bookmark.initial", book?.name[0]?.toUpperCase()],
+          ["bookmark.access", book?.access],
+          ["index", scope.index === undefined ? "" : String(scope.index + 1)],
           ["site.description", props.site.description],
           ["name", book?.name ?? c?.name],
           ["count", String(group?.items.length ?? 0)],
@@ -142,6 +209,7 @@ export default function ThemePage(props: Props) {
         ]);
         if (data) {
           fields.set("menu.title", data.title);
+          fields.set("item.action", data.item?.action);
           fields.set("item.label", data.item?.label);
           fields.set("item.count", data.item?.count?.toString());
           fields.set("toast.message", data.message);
@@ -162,22 +230,59 @@ export default function ThemePage(props: Props) {
       switch (tag) {
         case "ls-dock":
           return null;
+        case "ls-logo":
+          return <img key={i} className={className} src={props.site.logo} alt="" />;
+        case "ls-symbol":
+          return c && <span key={i} className={className}>{props.symbol(c)}</span>;
+        case "ls-categories":
+          return directory.map((entry, index) => (
+            <div key={entry.cat.id} className={className} data-selected={actions.filter === entry.cat.id}
+              {...contextMenuProps((e) => menu(e, entry.cat))}>
+              {render(el, { group: entry, index, total: directory.length })}
+            </div>
+          ));
+        case "ls-filter":
+        case "ls-jump":
+          return c && <button key={i} className={className} aria-pressed={actions.filter === c.id}
+            onClick={() => tag === "ls-jump" ? props.jump(c) : props.choose(c.id)}>
+            {el.hasChildNodes() ? render(el, scope) : c.name}
+          </button>;
         case "ls-search":
-          return (
-            <input
-              key={i}
-              type="search"
-              aria-label="搜索书签"
-              className={className}
-              ref={props.search}
-              autoComplete="off"
-              placeholder="搜索书签…"
-              value={query}
-              onChange={(e) => props.setQuery(e.target.value)}
-            />
-          );
+          return <Fragment key={i}>{theme.components.search
+            ? render(theme.components.search, { slotClass: className }) : searchInput(className)}</Fragment>;
+        case "ls-input":
+          return <Fragment key={i}>{searchInput([scope.slotClass, className].join(" ").trim())}</Fragment>;
+        case "ls-clear":
+          return query ? <button key={i} className={className} aria-label="清空搜索" {...actionProps(actions, "clear")}>
+            {el.hasChildNodes() ? render(el, scope) : "×"}
+          </button> : null;
+        case "ls-command": {
+          const command = c && props.command(name, c, book);
+          return command ? <button key={i} className={className} data-action={name} disabled={pending}
+            data-active={command.active} data-danger={command.danger} aria-label={command.label} onClick={command.run}>
+            {command.icon}<span>{command.label}</span>
+          </button> : null;
+        }
+        case "ls-open":
+          return book && <button key={i} className={["ls-open", scope.slotClass, className].join(" ").trim()}
+            aria-label={book.name} onClick={() => props.openBook(book)}>
+            {el.hasChildNodes() ? render(el, scope) : book.name}
+          </button>;
+        case "ls-toggle":
+          return group && c && <button key={i} className={[scope.slotClass, className].join(" ").trim()}
+            aria-expanded={!group.hidden} aria-label={c.name} onClick={() => props.toggle(c)}>
+            {el.hasChildNodes() ? render(el, scope) : c.name}
+          </button>;
+        case "ls-more":
+          return c && <button key={i} className={((book ? "ls-menu " : "ls-group-menu ") + className).trim()}
+            aria-label={book ? "书签操作 " + book.name : "管理" + c.name} aria-haspopup="menu" onClick={(e) => menu(e, c, book)}>
+            {el.hasChildNodes() ? render(el, scope) : "···"}
+          </button>;
+        case "ls-grip":
+          return <Fragment key={i}>{scope.grip?.(className, el.hasChildNodes() ? render(el, scope) : null)}</Fragment>;
         case "ls-menu-items":
-          return data?.rows?.((item) => render(el, { data: { ...data, item } }), className);
+          return data?.rows?.((item) => render(el, { data: { ...data, item } }), className,
+            name.trim() ? name.trim().split(/\s+/) : undefined, data.reserved);
         case "ls-menu-icon":
           return <span key={i} className={("ls-menu-icon " + className).trim()}>{data?.item?.icon}</span>;
         case "ls-icon":
@@ -187,7 +292,9 @@ export default function ThemePage(props: Props) {
             </span>
           );
         case "ls-action": {
-          if (data) {
+          if (["site", "sort-categories", "sort-pinned"].includes(name) && !admin) return null;
+          if (name === "sort-pinned" && !pinned) return null;
+          if (el.getRootNode() === theme.components.dock) {
             const action = name as keyof typeof commands;
             const label = commands[action].label;
             return (
@@ -208,9 +315,12 @@ export default function ThemePage(props: Props) {
             <button
               key={i}
               className={theme.apiVersion === 2 ? ("ls-action " + className).trim() : className}
+              aria-label={theme.apiVersion === 2 && !el.textContent?.trim() ? commands[name as keyof typeof commands].label : undefined}
               {...actionProps(props.actions, name)}
             >
-              {el.textContent || name}
+              {theme.apiVersion === 2 && el.hasChildNodes()
+                ? render(el, { ...scope, data: { action: name as keyof typeof commands } })
+                : theme.apiVersion === 2 ? commands[name as keyof typeof commands].label : el.textContent || name}
             </button>
           );
         }
@@ -218,6 +328,33 @@ export default function ThemePage(props: Props) {
           const visible = {
             admin,
             dark: props.dark,
+            light: !props.dark,
+            guest: !admin,
+            preview: props.preview,
+            pending,
+            searching: !!query,
+            idle: !query,
+            sidebar: actions.sidebar,
+            grid: actions.layout === "grid",
+            list: actions.layout === "list",
+            descriptions: props.descriptions,
+            "has-description": props.descriptions && !!book?.url && !!book.description,
+            "has-pins": pinned > 0,
+            "has-bookmarks": !!bookmarks.length,
+            "has-categories": !!categories.length,
+            "empty-group": group && !group.items.length,
+            collapsed: group?.hidden,
+            expanded: group && !group.hidden,
+            draggable: group?.draggable,
+            all: actions.filter === "all",
+            "filter-starred": actions.filter === "starred",
+            "filter-category": typeof actions.filter === "number",
+            selected: actions.filter === c?.id,
+            "sort-default": actions.sort === "default",
+            "sort-name": actions.sort === "name",
+            "sort-latest": actions.sort === "latest",
+            first: scope.index === 0,
+            last: scope.total !== undefined && scope.index === scope.total - 1,
             active: data?.action ? actionProps(props.actions, data.action)["data-active"] : data?.item?.active,
             danger: data?.item?.danger,
             "has-count": data?.item?.count !== undefined,
@@ -234,22 +371,24 @@ export default function ThemePage(props: Props) {
         }
         case "ls-groups":
           return groups.length ? (
-            groups.map((g) => (
+            groups.map((g, index) => (
               <section
                 key={g.cat.id}
                 id={"group-" + g.cat.id}
                 data-pinned={g.cat.id === 0}
+                data-collapsed={g.hidden}
+                data-empty={!g.items.length}
                 className={"ls-group " + className}
               >
-                {render(el, { group: g })}
+                {render(el, { group: g, index, total: groups.length })}
               </section>
             ))
-          ) : (
-            <p key={i} className="ls-empty">
-              {query ? "没有找到相关书签" : "暂无书签"}
-            </p>
-          );
+          ) : <Fragment key={i}>{empty()}</Fragment>;
         case "ls-category":
+          if (theme.components.category && c)
+            return <div key={i} {...contextMenuProps((e) => menu(e, c))}>
+              {render(theme.components.category, { ...scope, slotClass: className })}
+            </div>;
           return c && group ? (
             <div key={i} {...contextMenuProps((e) => menu(e, c))}>
               <button className={className} aria-expanded={!group.hidden} onClick={() => props.toggle(c)}>
@@ -262,8 +401,22 @@ export default function ThemePage(props: Props) {
           ) : null;
         case "ls-bookmark": {
           if (!group || !c || group.hidden) return null;
-          const cards = group.items.map((item) => {
+          if (!group.items.length && theme.apiVersion === 2) {
+            const emptyGroup = theme.components["states/empty-group"];
+            return <Fragment key={i}>{emptyGroup ? render(emptyGroup, scope) :
+              <button className="ls-empty-action" onClick={() => props.command("add-bookmark", c)?.run()}>添加书签</button>}
+            </Fragment>;
+          }
+          const cards = group.items.map((item, index) => {
             const show = (e: MouseEvent) => menu(e, c, item);
+            const card = theme.components.bookmark;
+            if (card) {
+              const draw = (grip?: RenderScope["grip"]) =>
+                render(card, { group, book: item, grip, slotClass: className, index, total: group.items.length });
+              return group.draggable ?
+                <SortableCard item={item} key={item.id} onMenu={show} renderCard={draw} /> :
+                <article key={item.id} {...contextMenuProps(show)}>{draw()}</article>;
+            }
             const content = (
               <>
                 <button
@@ -271,7 +424,7 @@ export default function ThemePage(props: Props) {
                   aria-label={item.name}
                   onClick={() => props.openBook(item)}
                 >
-                  {render(el, { group, book: item })}
+                  {render(el, { group, book: item, index, total: group.items.length })}
                 </button>
                 <button className="ls-menu" aria-label={"书签操作 " + item.name} onClick={show}>
                   ···
@@ -325,7 +478,7 @@ export default function ThemePage(props: Props) {
   }
 
   // Only this constant shell enters srcDoc. Theme nodes and CSS are mounted as DOM and text.
-  const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/; font-src data:; media-src blob:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
+  const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/ ${location.origin}/icon.svg ${location.origin}/api/logo; font-src data:; media-src blob:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
   return (
     <>
       <iframe
@@ -343,6 +496,13 @@ export default function ThemePage(props: Props) {
             ref={page}
             className="ls-page"
             data-dark={props.dark}
+            data-layout={actions.layout}
+            data-sidebar={actions.sidebar}
+            data-filter={typeof actions.filter === "number" ? "category" : actions.filter}
+            data-sort={actions.sort}
+            data-searching={!!query}
+            data-pending={pending}
+            aria-busy={pending}
             data-tokens={props.variables ? "true" : undefined}
             style={{ "--accent": props.accent, ...props.variables } as React.CSSProperties}
             data-admin={theme.apiVersion === 2 ? admin : undefined}
@@ -359,6 +519,9 @@ export default function ThemePage(props: Props) {
           >
             <style>{defaults + theme.css}</style>
             {render(theme.root)}
+            {pending && theme.components["states/loading"] && (
+              <div className="ls-loading" role="status">{render(theme.components["states/loading"])}</div>
+            )}
             {props.controls?.(renderComponent)}
           </div>,
           body,
