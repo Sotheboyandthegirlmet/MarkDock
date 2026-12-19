@@ -1,0 +1,69 @@
+{
+  "apiVersion": 3,
+  "name": "松湖物语",
+  "version": "1.1.0",
+  "author": "MarkDock",
+  "script": {
+    "entry": "theme.js",
+    "permissions": [
+      "canvas",
+      "events",
+      "ui"
+    ],
+    "fps": 30
+  },
+  "settings": [
+    {
+      "key": "day-length",
+      "type": "slider",
+      "label": "快进时一天的长度（分钟）",
+      "min": 2,
+      "max": 20,
+      "step": 1,
+      "default": 4
+    },
+    {
+      "key": "interval",
+      "type": "slider",
+      "label": "自动天气检查间隔（秒）",
+      "min": 15,
+      "max": 300,
+      "step": 15,
+      "default": 90
+    },
+    {
+      "key": "quiet",
+      "type": "switch",
+      "label": "舒缓模式（降低帧率、关闭闪电）",
+      "default": false
+    }
+  ],
+  "startup": {
+    "background": "#13374b",
+    "skeleton": {
+      "panel": "#132e42",
+      "card": "#1b3e52"
+    },
+    "transition": {
+      "duration": 120
+    }
+  },
+  "tokens": {
+    "background": "#0c2334",
+    "surface": "#19384c",
+    "text": "#fff3cd",
+    "muted": "#b9d6d3",
+    "accent": "#ffcc6c",
+    "danger": "#ff9b95",
+    "border": "#406278",
+    "borderWidth": "2px",
+    "radius": "4px",
+    "shadow": "hard",
+    "blur": "0px",
+    "dark": {
+      "background": "#091627",
+      "surface": "#122438",
+      "border": "#314963"
+    }
+  }
+}

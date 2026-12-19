@@ -1,0 +1,76 @@
+<header class="vista">
+  <div class="landscape">
+    <ls-canvas name="lake" class="panorama" width="640" height="360"></ls-canvas>
+    <ls-canvas name="portrait" class="portrait" width="400" height="680"></ls-canvas>
+  </div>
+  <div class="hud">
+    <div class="almanac frame">
+      <span class="now" data-theme-id="clock">{{ time }}</span>
+      <span class="weather-icon"></span>
+      <span data-theme-id="forecast">晴</span>
+      <span class="automatic">自动</span>
+      <ls-button name="weather" class="weather">切换天气</ls-button>
+    </div>
+    <div class="controls frame">
+      <ls-button name="next">时段</ls-button>
+      <ls-button name="speed"><span class="normal">快进</span><span class="fast">常速</span></ls-button>
+      <ls-button name="sync">实时</ls-button>
+    </div>
+    <ls-button name="scenery" class="switch frame"><span class="view">观景</span><span class="open">书签</span></ls-button>
+  </div>
+  <div class="tip">拖动日月调时间<span> · 点猫狗玩耍 · 点木屋进门</span></div>
+</header>
+<details class="visit">
+  <summary><span class="enter">走进木屋</span><span class="exit">返回湖边</span></summary>
+  <div class="room" aria-hidden="true">
+    <i class="fire"></i>
+    <i class="child boy"></i>
+    <i class="child girl"></i>
+    <i class="table"></i>
+    <i class="dish left"></i>
+    <i class="dish right"></i>
+    <i class="nap cat"></i>
+    <i class="nap dog"></i>
+  </div>
+</details>
+<main class="shelf">
+  <div class="top">
+    <div class="identity">
+      <img src="assets/badge.png" alt="" width="48" height="48">
+      <div class="label">
+        <h1>{{ site.name }}</h1>
+        <small data-theme-id="activity">松湖物语</small>
+      </div>
+    </div>
+    <div class="finder">
+      <ls-icon name="search"></ls-icon>
+      <ls-search></ls-search>
+      <kbd>Ctrl K</kbd>
+    </div>
+    <div class="filters">
+      <ls-action name="all">全部</ls-action>
+      <ls-action name="starred"><span>★</span> 星标</ls-action>
+      <ls-action name="categories">分类</ls-action>
+    </div>
+  </div>
+  <div class="pages">
+  <ls-groups class="collection">
+    <ls-category class="category">
+      <ls-symbol></ls-symbol><strong>{{ name }}</strong><small>{{ count }}</small>
+    </ls-category>
+    <div class="cards">
+      <ls-bookmark class="bookmark">
+        <ls-favicon class="icon"></ls-favicon>
+        <span class="label">
+          <b>{{ name }}</b>
+          <ls-if name="descriptions"><small>{{ description }}</small></ls-if>
+        </span>
+        <ls-if name="starred" class="star">★</ls-if>
+        <ls-if name="locked" class="tag">锁</ls-if>
+        <ls-if name="private" class="tag">私</ls-if>
+      </ls-bookmark>
+    </div>
+  </ls-groups>
+  </div>
+  <ls-dock></ls-dock>
+</main>
