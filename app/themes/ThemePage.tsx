@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import type { Bookmark, Category, Site } from "../model";
 import type { ComponentName, Theme } from "./template";
 import { createThemeClock, mountDynamicTheme } from "./dynamic";
-import { finishThemeStartup, saveThemeLayout } from "./startup";
+import { finishThemeStartup, savePrivateStartup, saveThemeLayout } from "./startup";
 import { SortArea, SortableCard } from "../SortList";
 import { actionProps, commandIcon, dockCommands, type Actions } from "../Dock";
 import { contextMenuProps, type MenuItem } from "../ContextMenu";
@@ -15,6 +15,10 @@ import { componentStyles } from "./componentStyles";
 import { assetType } from "./assets";
 import type { NativeProps } from "./markup";
 import type { ThemeVariables } from "./tokens";
+import type { Diagnostics } from "./sandbox/diagnostics";
+import type { Settings } from "./sandbox/protocol";
+import { mountScript } from "./sandbox/bridge";
+import { createScriptView, type ScriptView } from "./sandbox/view";
 
 type Group = { cat: Category; items: Bookmark[]; hidden: boolean; draggable: boolean };
 type ComponentData = {
@@ -39,6 +43,10 @@ type RenderScope = {
 
 type Props = {
   theme: Theme;
+  scriptsEnabled: boolean;
+  diagnostics: Diagnostics;
+  settings?: Settings;
+  reportScript: (issue: string) => void;
   startupKey?: string;
   site: Site;
   frame: RefObject<HTMLIFrameElement | null>;
@@ -125,46 +133,98 @@ function ThemeMedia({ tag, assets, attributes, className, children }: {
   return createElement(tag, { ...rest, className, ref }, children);
 }
 
+function ScriptTarget({ view, id, tag, attributes, className, children, action }: {
+  action: (id: string, trusted: boolean) => void;
+  view: ScriptView; id: string; tag: string; attributes: NativeProps; className: string; children: ReactNode;
+}) {
+  const item = useSyncExternalStore(view.subscribe, () => view.read(id));
+  const classes = new Set(className.split(/\s+/).filter(Boolean));
+  item?.classes?.forEach((active, key) => active ? classes.add(key) : classes.delete(key));
+  const style = item?.style ? { ...(attributes.style as React.CSSProperties), ...item.style } : attributes.style;
+  const button = tag === "button" ? {
+    type: "button", "data-theme-action": id, onClick: (event: MouseEvent) => action(id, event.isTrusted)
+  } : {};
+  return createElement(tag, { ...attributes, ...button, className: [...classes].join(" "), style },
+    item?.text ?? children,
+    item?.children?.map(child => <ScriptTarget key={child.id} view={view} id={child.id} tag={child.tag}
+      action={action} className="" attributes={{ "data-theme-id": child.id }}>{null}</ScriptTarget>));
+}
+
 export default function ThemePage(props: Props) {
   const { theme, groups, menu, admin, query } = props;
-  const defaults = theme.apiVersion === 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
+  const defaults = theme.apiVersion >= 2 ? "@layer markdock {" + base + componentStyles + "}" : base;
   const [body, setBody] = useState<HTMLElement | null>(null);
   const page = useRef<HTMLDivElement>(null);
+  const layers = useRef<HTMLDivElement>(null);
   const clock = useMemo(createThemeClock, [theme]);
   useLayoutEffect(() => {
     if (!page.current) return;
     const text = [theme.root, ...Object.values(theme.components)].map((root) => root.textContent).join("\n");
-    const cleanup = mountDynamicTheme(page.current, clock, text, theme.css);
-    // The iframe load event only signals an empty shell. Wait for the portal and its styles.
-    finishThemeStartup(document.documentElement, true);
-    return cleanup;
+    return mountDynamicTheme(page.current, clock, text, theme.css);
   }, [body, clock, theme]);
 
   const { startupKey, dark } = props;
   useEffect(() => {
-    if (!body || !startupKey) return;
+    if (!body || !startupKey || !page.current) return;
+    if (startupKey.startsWith("private:")) return savePrivateStartup(startupKey, theme, page.current);
     let timer: number;
     const record = () => {
+      const node = page.current;
+      if (node && node.dataset.filter === "all" && node.dataset.searching === "false") {
+        saveThemeLayout(node, startupKey);
+      }
+    };
+    const resize = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const node = page.current;
-        if (node && node.dataset.filter === "all" && node.dataset.searching === "false") {
-          saveThemeLayout(node, startupKey);
-        }
-      }, 120);
+      timer = window.setTimeout(record, 120);
     };
     record();
-    window.addEventListener("resize", record);
+    window.addEventListener("resize", resize);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("resize", record);
+      window.removeEventListener("resize", resize);
     };
-  }, [body, startupKey, dark]);
+  }, [body, startupKey, dark, theme]);
 
   const { actions, bookmarks, categories, pending } = props;
   const commands = dockCommands(actions, actions.layout);
   const starred = bookmarks.filter((b) => b.starred).length;
   const pinned = bookmarks.filter((b) => b.pin !== null).length;
+  const { scriptsEnabled, reportScript, diagnostics } = props;
+  const view = useMemo(() => createScriptView(theme.targets), [theme, body, diagnostics]);
+  const controller = useRef<ReturnType<typeof mountScript>>(undefined);
+  const [status, setStatus] = useState<{ view: ScriptView; active: boolean }>();
+  const ready = status?.view === view && status.active;
+  const hasLayers = scriptsEnabled && !!theme.script && theme.canvases.some(c => c.layer);
+  const background = hasLayers && theme.canvases.some(c => c.layer === "background");
+  const hasBackground = ready && background;
+  useLayoutEffect(() => {
+    // The iframe loads an empty shell. A native background also needs its first Worker batch.
+    if (!page.current || document.documentElement.dataset.themeLoading !== "pending") return;
+    if (!background || status?.view === view) return finishThemeStartup(document.documentElement, true);
+    // Keep the static board usable even if the browser is slow to start a Worker.
+    const fallback = window.setTimeout(() => finishThemeStartup(document.documentElement, true), 750);
+    return () => window.clearTimeout(fallback);
+  }, [body, background, status, view]);
+  const snapshot = {
+    settings: props.settings,
+    preview: props.preview,
+    appearance: { dark, accent: props.accent, layout: actions.layout },
+    bookmarks: { bookmarks: bookmarks.length, categories: categories.length, starred, pinned },
+  };
+  useLayoutEffect(() => {
+    reportScript("");
+    setStatus(undefined);
+    if (!page.current || !body || !scriptsEnabled || theme.apiVersion !== 3 || !theme.script) return;
+    controller.current = mountScript(page.current, layers.current, theme, view, snapshot, reportScript,
+      active => setStatus({ view, active }), diagnostics);
+    return () => {
+      controller.current?.stop();
+      controller.current = undefined;
+    };
+    // Applying this preview and updating board data must keep the same VM.
+  }, [theme, body, scriptsEnabled, view, reportScript, diagnostics]);
+  useLayoutEffect(() => { controller.current?.update(snapshot); });
   const directory = useMemo(() => {
     if (!theme.root.querySelector("ls-categories")) return [];
     const byId = new Map<number, Bookmark[]>();
@@ -183,7 +243,7 @@ export default function ThemePage(props: Props) {
     const component = query ? "states/no-results" : favorite ? "states/no-starred" : "states/empty";
     const template = theme.components[component] ?? theme.components["states/empty"];
     if (template) return render(template);
-    const message = query ? "没有找到相关书签" : favorite && theme.apiVersion === 2 ? "暂无星标书签" : "暂无书签";
+    const message = query ? "没有找到相关书签" : favorite && theme.apiVersion >= 2 ? "暂无星标书签" : "暂无书签";
     if (theme.apiVersion === 1) return <p className="ls-empty">{message}</p>;
     return <div className="ls-empty">{message}
       {!query && actions.filter === "all" &&
@@ -250,6 +310,14 @@ export default function ThemePage(props: Props) {
       const attributes = theme.props.get(el);
       const tag = el.localName;
       switch (tag) {
+        case "ls-canvas":
+          if (!attributes || !scriptsEnabled || !theme.script || (status?.view === view && !status.active)) return null;
+          return <img key={i} className={className} data-theme-canvas={name}
+            alt="" aria-hidden="true" draggable={false} {...attributes} />;
+        case "ls-button":
+          return <button type="button" key={i} className={className} data-theme-action={name}
+            disabled={!ready || !theme.permissions.includes("events")}
+            onClick={event => controller.current?.action(name, event.isTrusted)}>{render(el, scope)}</button>;
         case "ls-dock":
           return null;
         case "ls-logo":
@@ -336,13 +404,13 @@ export default function ThemePage(props: Props) {
           return (
             <button
               key={i}
-              className={theme.apiVersion === 2 ? ("ls-action " + className).trim() : className}
-              aria-label={theme.apiVersion === 2 && !el.textContent?.trim() ? commands[name as keyof typeof commands].label : undefined}
+              className={theme.apiVersion >= 2 ? ("ls-action " + className).trim() : className}
+              aria-label={theme.apiVersion >= 2 && !el.textContent?.trim() ? commands[name as keyof typeof commands].label : undefined}
               {...actionProps(props.actions, name)}
             >
-              {theme.apiVersion === 2 && el.hasChildNodes()
+              {theme.apiVersion >= 2 && el.hasChildNodes()
                 ? render(el, { ...scope, data: { action: name as keyof typeof commands } })
-                : theme.apiVersion === 2 ? commands[name as keyof typeof commands].label : el.textContent || name}
+                : theme.apiVersion >= 2 ? commands[name as keyof typeof commands].label : el.textContent || name}
             </button>
           );
         }
@@ -423,7 +491,7 @@ export default function ThemePage(props: Props) {
           ) : null;
         case "ls-bookmark": {
           if (!group || !c || group.hidden) return null;
-          if (!group.items.length && theme.apiVersion === 2) {
+          if (!group.items.length && theme.apiVersion >= 2) {
             const emptyGroup = theme.components["states/empty-group"];
             return <Fragment key={i}>{emptyGroup ? render(emptyGroup, scope) :
               <button className="ls-empty-action" onClick={() => props.command("add-bookmark", c)?.run()}>添加书签</button>}
@@ -494,6 +562,10 @@ export default function ThemePage(props: Props) {
         case "hr":
           return createElement(tag, { key: i, className, ...attributes });
         default:
+          if (theme.apiVersion === 3 && typeof attributes?.["data-theme-id"] === "string")
+            return <ScriptTarget key={i} view={view} id={attributes["data-theme-id"]} tag={tag}
+              action={(id, trusted) => controller.current?.action(id, trusted)}
+              attributes={attributes} className={className}>{render(el, scope)}</ScriptTarget>;
           return createElement(tag, { key: i, className, ...attributes }, render(el, scope));
       }
     });
@@ -503,9 +575,11 @@ export default function ThemePage(props: Props) {
   const shell = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: ${location.origin}/logos/ ${location.origin}/icon.svg ${location.origin}/api/logo; font-src data:; media-src blob:; base-uri 'none'; form-action 'none'"></head><body></body></html>`;
   return (
     <>
+      {hasLayers && <div ref={layers} className="themeLayers" aria-hidden="true" hidden={!ready} />}
       <iframe
         className="themeFrame"
-        style={!body ? { backgroundColor: theme.background } : undefined}
+        style={!body ? { backgroundColor: theme.background } :
+          hasBackground ? { backgroundColor: "transparent", colorScheme: "normal" } : undefined}
         title={theme.name}
         sandbox="allow-same-origin"
         srcDoc={shell}
@@ -517,6 +591,7 @@ export default function ThemePage(props: Props) {
           <div
             ref={page}
             className="ls-page"
+            data-canvas-background={hasBackground || undefined}
             data-dark={props.dark}
             data-layout={actions.layout}
             data-sidebar={actions.sidebar}
@@ -527,8 +602,8 @@ export default function ThemePage(props: Props) {
             aria-busy={pending}
             data-tokens={props.variables ? "true" : undefined}
             style={{ "--accent": props.accent, ...props.variables } as React.CSSProperties}
-            data-admin={theme.apiVersion === 2 ? admin : undefined}
-            data-preview={theme.apiVersion === 2 ? props.preview : undefined}
+            data-admin={theme.apiVersion >= 2 ? admin : undefined}
+            data-preview={theme.apiVersion >= 2 ? props.preview : undefined}
             {...contextMenuProps((e) => menu(e))}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {

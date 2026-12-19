@@ -589,6 +589,18 @@ dialog::backdrop {
   background: #13152a55;
   backdrop-filter: blur(3px);
 }
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    --md-from: translateY(8px);
+    animation: var(--md-enter, md-enter) var(--md-duration, 160ms) var(--md-easing, ease-out) both;
+  }
+  dialog[open][inert]::backdrop {
+    animation: md-backdrop-out var(--dismiss-duration, 160ms) ease-in both;
+  }
+}
+@keyframes md-backdrop-out {
+  to { opacity: 0 }
+}
 form {
   display: flex;
   flex-direction: column;
@@ -599,28 +611,49 @@ form {
   justify-content: space-between;
   margin-bottom: 4px;
 }
-.siteEntry,
+/* Focus announces the dialog title. Only interactive controls need a focus ring. */
+#modalTitle:focus {
+  outline: none;
+}
+.settingsEntry,
 .logoEditor,
 .logoActions {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.siteEntry,
+.settingsEntry,
 .logoEditor {
   border: 1px solid var(--line);
   background: var(--side);
   padding: 12px;
   border-radius: 10px;
 }
-.siteEntry span {
+.settingsEntry span {
   flex: 1;
   min-width: 0;
   text-align: left;
   font-weight: 600;
 }
-.siteEntry small {
+.settingsEntry small {
   display: block;
+  color: var(--secondary);
+}
+.themeEntry > svg:first-child {
+  padding: 7px;
+  color: var(--active);
+  background: var(--tint);
+  border-radius: var(--md-control-radius, 9px);
+}
+.themePanel {
+  max-height: calc(100dvh - 36px);
+}
+.themePanel .dialogTitle {
+  flex: none;
+  gap: 8px;
+}
+.themePanel h2 {
+  flex: 1;
 }
 .logoEditor img,
 .siteEntry img,
@@ -1157,6 +1190,16 @@ p[role="alert"],
     transition: none;
   }
 }
+.themeLayers canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  pointer-events: none;
+}
+.themeLayers canvas[data-layer="foreground"] {
+  z-index: 1;
+}
 .themeFrame {
   display: block;
   position: fixed;
@@ -1219,12 +1262,20 @@ p[role="alert"],
 }
 .themeHeading {
   justify-content: space-between;
+  font-weight: 600;
 }
 .themeHeading a {
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--active);
 }
+.themeHeading a:hover { text-decoration: underline }
+.themeDownloads { display: flex; flex-wrap: wrap; gap: 12px }
 .themeChoices button {
+  position: relative;
   flex: 1;
+  min-width: 0;
   flex-direction: column;
   padding: 8px;
   border: 1px solid var(--line);
@@ -1234,6 +1285,19 @@ p[role="alert"],
   border-color: var(--active);
   background: var(--tint);
   color: var(--active);
+}
+.themeChoices button > svg {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  stroke-width: 3;
+  color: var(--bg);
+  background: var(--active);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bg);
 }
 .themeChoices span {
   height: 55px;
@@ -1267,16 +1331,30 @@ p[role="alert"],
   background: url(/themes/pixel-preview.png) center / cover;
   image-rendering: pixelated;
 }
-.themeFiles button,
+.pineLakeSample {
+  background: url(../themes/pine-lake/assets/day.png) center bottom / 100% 100%;
+  image-rendering: pixelated;
+}
+@media (max-width: 420px) {
+  .themeChoices { gap: 6px }
+  .themeChoices button { padding: 5px; font-size: 12px }
+  .themeChoices span { height: 42px }
+  .themeChoices button > svg { top: 8px; right: 8px; width: 16px; height: 16px }
+}
 .themeFiles label {
   flex: 1;
   position: relative;
   cursor: pointer;
+  flex-direction: row;
   align-items: center;
-  padding: 8px;
+  justify-content: center;
+  padding: 10px;
   color: var(--active);
   background: var(--tint);
   border-radius: 7px;
+}
+.themeFiles label:hover {
+  background: color-mix(in srgb, var(--active) 16%, var(--bg));
 }
 .themeFiles input {
   position: absolute;
@@ -1284,6 +1362,103 @@ p[role="alert"],
   opacity: 0;
   cursor: pointer;
   height: 100%;
+}
+.themeLibrary {
+  /* Keep the title and both navigation buttons above a single scrolling list. */
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin: -4px -12px -4px -4px;
+  padding: 4px 12px 4px 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-size: 13px;
+}
+.themeLibrary > section:not(.themeTools) {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.themeScripts {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.themeLibrary small { color: var(--secondary); font-size: 12px; line-height: 1.5 }
+.libraryHeading { display: flex; gap: 6px; align-items: center; font-weight: 600 }
+.libraryHeading small {
+  min-width: 20px;
+  padding: 1px 6px;
+  text-align: center;
+  border-radius: var(--md-control-radius, 10px);
+  background: var(--hover);
+}
+.libraryHeading button { margin-left: auto }
+.themeLibrary ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px }
+.themeLibrary li {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--md-control-radius, 10px);
+  padding-right: 5px;
+}
+.themeLibrary li[data-selected="true"] { border-color: var(--active); color: var(--active); background: var(--tint) }
+.librarySelect { padding: 9px; text-align: left; justify-content: flex-start; gap: 10px; min-width: 0 }
+.librarySelect:hover, .libraryActions button:hover { background: var(--hover); border-radius: 8px }
+.libraryIcon {
+  display: grid; place-items: center; border-radius: 8px; color: white; width: 36px; height: 36px;
+  flex: none; font-size: 17px; font-weight: 600; background-image: linear-gradient(135deg, #fff3, transparent);
+}
+.libraryName { display: grid; min-width: 0; flex: 1; gap: 2px; font-weight: 500 }
+.libraryName small { font-weight: 400 }
+.libraryActions {
+  grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  margin-left: 6px; border-top: 1px solid var(--line); padding: 5px 0;
+}
+.libraryActions button { font-size: 12px; padding: 6px; gap: 5px }
+.libraryActions p { width: 100%; padding: 4px }
+#md-system .themeLibrary, #md-system .themeLibrary * { font-family: system-ui, sans-serif !important }
+.themeTools {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--md-control-radius, 10px);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.themeTools > * + * { margin-top: 10px }
+.themeTools summary { cursor: pointer; font-weight: 600 }
+.themeTools .themeToolsRow {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.themeTools code { margin-left: auto }
+.themeTools input[type="range"] { padding: 0; height: 22px }
+.themeTools input[type="color"] { padding: 2px; width: 44px; height: 30px }
+.themeTools button {
+  font-size: 13px;
+  color: var(--active);
+  background: var(--tint);
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+.themeTools dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 8px }
+.themeTools dt { color: var(--secondary) }
+.themeTools dd { margin: 0; font-variant-numeric: tabular-nums }
+.themeTools pre {
+  padding: 10px;
+  background: var(--side);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  max-height: 10em;
+  overflow: auto;
 }
 .themeFiles label:focus-within {
   outline: 2px solid var(--active);
@@ -1321,7 +1496,7 @@ p[role="alert"],
   border-radius: var(--md-control-radius);
 }
 .app[data-tokens] dialog .swatches button { border-radius: min(50%, var(--md-control-radius)) }
-.app[data-tokens] dialog :is(input, select, .sortRow, .siteEntry, .logoEditor, .themeChoices button, .buttons button:not(.primary)) {
+.app[data-tokens] dialog :is(input, select, .sortRow, .settingsEntry, .logoEditor, .themeChoices button, .buttons button:not(.primary)) {
   border-width: var(--md-border-width);
 }
 .app[data-tokens] dialog :is(input, select, .sortRow) {
@@ -1391,7 +1566,7 @@ p[role="alert"],
 #md-system .previewBar { justify-content: flex-end }
 #md-system .previewBar button { min-height: 32px; max-width: 100%; white-space: normal }
 #md-system .toast { --md-rest: translateX(-50%) }
-#md-system :is(dialog[open], .toast, .themeExit, .previewBar) {
+#md-system :is(.toast, .themeExit, .previewBar) {
   animation: var(--md-enter, none) var(--md-duration, 160ms) var(--md-easing, ease-out) both;
 }
 @keyframes md-enter {
@@ -1441,7 +1616,7 @@ p[role="alert"],
   backdrop-filter: none;
   color-scheme: dark;
 }
-[data-chrome="pixel"] dialog :is(button, input, select, .themeFiles label, .siteEntry, .logoEditor, .themeChoices span) {
+[data-chrome="pixel"] dialog :is(button, input, select, .themeFiles label, .settingsEntry, .logoEditor, .themeChoices span) {
   border-radius: 0;
 }
 [data-chrome="pixel"] dialog h2,

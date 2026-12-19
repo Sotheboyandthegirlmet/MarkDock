@@ -1,0 +1,17 @@
+{
+  "apiVersion": 3,
+  "name": "远山",
+  "startup": { "background": "#f6f4ed", "dark": { "background": "#142426" } },
+  "tokens": {
+    "background": "#f6f4ed", "surface": "#fffef9", "text": "#193d39", "accent": "#21645c",
+    "border": "#d8dfd8", "radius": "14px",
+    "dark": {
+      "background": "#142426", "surface": "#203638", "text": "#f1f3e5",
+      "accent": "#a8ddcb", "border": "#385254"
+    }
+  },
+  "script": { "entry": "theme.js", "permissions": ["canvas", "events", "ui", "storage"] },
+  "settings": [
+    { "key": "sun", "label": "落日颜色", "type": "color", "default": "#ee8355" }
+  ]
+}

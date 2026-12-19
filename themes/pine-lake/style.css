@@ -1,0 +1,429 @@
+@font-face {
+  font-family: Trail;
+  src: url(assets/trail.woff2) format("woff2");
+  font-display: swap;
+}
+html, body { height: 100%; overflow: hidden }
+body { margin: 0; padding: 0; background: #0c2334 }
+.ls-page {
+  --ink: #081927;
+  --paper: #fff5d5;
+  --honey: #ffcd70;
+  --mint: #bcdfda;
+  --sea: #0c2334;
+  --plank: #19394d;
+  --highlight: #365d70;
+  min-height: 100dvh;
+  background: var(--sea);
+  color: var(--paper);
+  font: 15px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.ls-page[data-dark="true"] {
+  --plank: #142c42;
+  --sea: #091828;
+  --highlight: #2b4a61;
+}
+button { cursor: pointer }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--honey); outline-offset: 3px }
+.landscape {
+  position: fixed; inset: 0;
+  overflow: hidden;
+  background: center / 100% 100% url(assets/day.png) no-repeat;
+  image-rendering: pixelated;
+  user-select: none;
+}
+[data-period="morning"] .landscape, [data-period="evening"] .landscape { background-image: url(assets/dusk.png) }
+[data-period="night"] .landscape { background-image: url(assets/night.png) }
+.panorama, .portrait {
+  display: block; width: 100%; max-width: none; height: 100%;
+  touch-action: none; image-rendering: pixelated; -webkit-user-drag: none;
+}
+[data-theme-tall="true"] .panorama, .ls-page:not([data-theme-tall="true"]) .portrait { display: none }
+[data-theme-pet] .landscape { cursor: pointer }
+[data-theme-hover="true"] .landscape { cursor: grab }
+[data-theme-drag="true"] .landscape { cursor: grabbing }
+[data-theme-drag="true"] :is(.hud,.shelf,.ls-dock,.frame) { pointer-events: none }
+.hud {
+  position: fixed; z-index: 3;
+  inset: clamp(14px, 3dvh, 32px) clamp(14px, 2.3vw, 40px) auto;
+  display: flex; align-items: center; gap: 12px;
+  pointer-events: none;
+}
+.frame, .ls-dock, .ls-context-menu, .ls-toast {
+  background: #183046f7;
+  box-shadow: 0 0 0 2px #081a2d, 0 4px 0 2px #07162599, inset 0 0 0 2px #47647a;
+  color: #fff3cf;
+  border-radius: 4px;
+}
+.frame { display: flex; align-items: center; pointer-events: auto; height: 44px }
+.almanac { gap: 8px; position: relative; padding: 0 14px; font-weight: 700; font-size: 14px }
+.almanac::after { content: "↻"; font-size: 17px; color: var(--mint) }
+.ls-page:not([data-theme-ready]) .almanac::after { display: none }
+.almanac:hover, .controls button:hover { background: #2b4a5c; color: var(--honey) }
+.now { font: 22px/1 Trail, monospace; color: var(--honey); letter-spacing: 1px }
+.weather-icon { width: 29px; height: 29px; background: url(assets/weather.png) var(--sky,0%) center / 600% 100% no-repeat }
+[data-theme-sky="1"] { --sky: 20% }
+[data-theme-sky="2"] { --sky: 40% }
+[data-theme-sky="3"] { --sky: 60% }
+[data-theme-sky="4"] { --sky: 80% }
+[data-theme-sky="5"] { --sky: 100% }
+.automatic { color: var(--mint); font-size: 11px }
+[data-theme-auto="false"] .automatic { display: none }
+.weather { position: absolute; inset: 0; width: 100%; opacity: 0 }
+.almanac:focus-within { outline: 3px solid var(--honey) }
+.controls { padding: 4px; margin-left: auto }
+.controls button { height: 100%; padding: 0 15px; font-size: 14px; font-weight: 650; border-radius: 2px }
+.controls button + button { border-left: 2px solid #385266 }
+[data-theme-live="true"] .controls [data-theme-action="sync"],
+[data-theme-fast="true"] .controls [data-theme-action="speed"] {
+  background: var(--honey); color: #46283a; box-shadow: inset 0 -3px #d88b46;
+}
+.fast, [data-theme-fast="true"] .normal { display: none }
+[data-theme-fast="true"] .fast { display: inline }
+.guide {
+  position: fixed; z-index: 1; top: clamp(70px, 3dvh + 56px, 88px); left: clamp(14px, 2.3vw, 40px);
+  display: flex; align-items: center; gap: 8px; color: #fffce1; font-size: 12px;
+}
+.diary, .tip, .caption {
+  padding: 4px 9px; border-radius: 3px; background: #0b203ad9;
+}
+.diary { position: relative; cursor: pointer }
+.diary button::after { content: ""; position: absolute; inset: 0 }
+.diary, .diary button { display: flex; align-items: center; gap: 5px }
+.diary span { color: var(--honey); font: 13px Trail, monospace }
+.diary i { width: 17px; height: 18px; background: url(assets/hearth.png) -110px -216px / 384px 320px; image-rendering: pixelated }
+.diary:hover { background: var(--plank); color: var(--honey) }
+.tip { pointer-events: none }
+.ls-page:not([data-theme-ready]) :is(.controls,.switch,.guide,.door,.automatic,.weather,.weather-icon,[data-theme-id="forecast"]),
+[data-theme-ready] .visit, .album, .interior, .record, .stop, [data-theme-music="true"] .start, audio { display: none }
+[data-theme-music="true"] .stop { display: inline }
+:is([data-theme-music="true"],[data-theme-inside="true"]) .record {
+  display: flex; justify-content: center; min-width: 72px; color: var(--honey); font-size: 14px;
+}
+[data-theme-journal="true"] .album {
+  position: fixed; inset: 0; z-index: 5; display: grid; place-items: center;
+  overflow: auto; padding: 14px; background: #051329a6;
+}
+[data-theme-journal="true"] :is(.shelf,.hud,.ls-dock,.door,.guide) { visibility: hidden }
+.book.frame {
+  position: relative; flex-direction: column; width: min(540px,100%); height: auto;
+  padding: 18px; gap: 14px; background: #142e40; box-shadow: 0 0 0 3px #07182d, inset 0 0 0 2px #b88049;
+}
+.book p { color: var(--mint); font-size: 12px; margin: 0; text-align: center }
+.book h2 { margin: 0; font-size: 20px; letter-spacing: 3px; color: var(--honey) }
+.book ul {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); width: 100%; gap: 10px;
+  padding: 0; margin: 0; list-style: none;
+}
+.book li {
+  position: relative; font-size: 12px; line-height: 1.45; color: var(--mint);
+  background: #0e2536; padding: 10px 4px 10px 65px; min-height: 70px;
+  border-radius: 4px; border: 1px dashed #496275;
+}
+.book b { display: block; font-size: 14px; padding-bottom: 4px; color: var(--paper) }
+.book i {
+  display: block; position: absolute; width: 48px; height: 48px; left: 8px; top: 50%; transform: translateY(-50%);
+  image-rendering: pixelated; background: url(assets/stamps.png) 0 0 / 800% 100%; filter: grayscale(calc(1 - var(--stamp,0))); opacity: var(--stamp,.46);
+}
+.book li:nth-child(2) i { background-position-x: 14.286% }
+.book li:nth-child(3) i { background-position-x: 28.571% }
+.book li:nth-child(4) i { background-position-x: 42.857% }
+.book li:nth-child(5) i { background-position-x: 57.143% }
+.book li:nth-child(6) i { background-position-x: 71.429% }
+.book li:nth-child(7) i { background-position-x: 85.714% }
+.book li:nth-child(8) i { background-position-x: 100% }
+[data-theme-stamp-time] .book .time, [data-theme-stamp-fish] .book .fish,
+[data-theme-stamp-cat] .book .cat, [data-theme-stamp-dog] .book .dog,
+[data-theme-stamp-trail] .book .trail, [data-theme-stamp-rain] .book .rain,
+[data-theme-stamp-snow] .book .snow, [data-theme-stamp-light] .book .light {
+  border: 1px solid #ce985b; background: #25404c; --stamp: 1;
+}
+.return { background: var(--honey); color: var(--ink); border-radius: 3px; padding: 6px 21px; font-weight: 700 }
+.return:hover { background: var(--paper) }
+/* The door and its five indoor actions have native keyboard targets.
+   Without scripts a disclosure still opens a furnished cabin. */
+.door, .visit summary {
+  position: fixed; z-index: 1; left: 4%; bottom: 18%; width: 17%; height: 21%;
+  list-style: none; cursor: pointer;
+}
+.visit summary::-webkit-details-marker { display: none }
+.door span, .visit summary span, .spot span, .backdrop span {
+  position: absolute; top: 0; left: 50%; transform: translate(-50%, -100%);
+  background: #182d42; color: var(--honey); border: 2px solid #659697; border-radius: 4px;
+  white-space: nowrap; padding: 5px 12px; box-shadow: 0 3px var(--ink);
+}
+.visit:not([open]) .exit, .visit[open] .enter { display: none }
+.visit:not([open]) summary:not(:hover,:focus-visible) span,
+:is(.door,.spot):not(:hover,:focus-visible) span { opacity: 0 }
+.spot span, .door span { pointer-events: none; font-size: 13px }
+.visit[open] summary, .backdrop {
+  position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2;
+  background: radial-gradient(ellipse at center,#0f20356b,#071127ec);
+}
+.visit[open] .exit, .backdrop span {
+  top: auto; bottom: max(12px,4dvh); transform: translateX(-50%); font-size: 15px;
+}
+[data-theme-inside="true"] .interior { display: block }
+[data-theme-inside="true"] .landscape { filter: blur(5px); transform: scale(1.025) }
+.backdrop:focus-visible span { outline: 2px solid var(--honey); outline-offset: 3px }
+[data-theme-inside="true"] :is(.door,.shelf,.ls-dock,.switch,.guide),
+.ls-page:has(.visit[open]) :is(.shelf,.ls-dock,.switch,.guide) { display: none }
+[data-theme-inside="true"] :is(.almanac,.controls) { display: flex }
+[data-theme-drag="true"] :is(.door,.guide) { pointer-events: none }
+.room {
+  position: fixed; left: 50%; top: 50%; z-index: 2; transform: translate(-50%,-50%);
+  width: min(94vw, calc((100dvh - 172px) * 1.77778), 1152px);
+  aspect-ratio: 16/9; image-rendering: pixelated; box-shadow: 0 12px 0 #06122166;
+}
+.room img { width: 100%; height: 100%; display: block; pointer-events: none }
+.still { pointer-events: none; background: center / 100% 100% url(assets/indoors.png) }
+.spot { position: absolute }
+.room .cat { left: 13%; top: 65%; width: 21%; height: 26% }
+.room .dog { left: 65%; top: 65%; width: 19%; height: 26% }
+.room .fire { left: 7%; top: 27%; width: 18%; height: 26% }
+.room .player { left: 84%; top: 61%; width: 13%; height: 31% }
+.room .player span { left: auto; right: 0; transform: translateY(-100%) }
+.ls-page:not([data-theme-angler-home="true"]) .room .cat,
+.ls-page:not([data-theme-picker-home="true"]) .room .dog { display: none }
+.bell { margin-left: 8px; padding: 2px 8px; background: var(--honey); color: var(--ink); font-weight: bold; border-radius: 2px }
+.bell:hover { background: var(--paper) }
+.bell .leave, [data-theme-called="true"] .call,
+.ls-page:not([data-theme-can-call="true"]) .bell { display: none }
+[data-theme-called="true"] .leave { display: inline }
+.caption {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 8px;
+  white-space: nowrap; font-size: 14px; color: var(--paper);
+}
+@media (max-aspect-ratio: 24/25) {
+  .door, .visit:not([open]) summary { left: 7%; bottom: 9%; width: 26%; height: 12% }
+  .ls-page .landscape { background-image: url(assets/portrait.png) }
+  .ls-page:not([data-theme-ready])[data-period="night"] .landscape { filter: brightness(.55) }
+  .guide { top: 60px; left: 11px }
+  .room { width: 98vw }
+  .visit[open] .exit, .backdrop span { top: calc(50% + 28vw + 24px); bottom: auto }
+}
+@media (max-width: 520px) {
+  .book.frame { padding: 12px; gap: 10px }
+  .book ul { gap: 6px }
+  .book li { padding: 7px 2px; text-align: center; font-size: 11px }
+  .book b { font-size: 13px; padding-bottom: 2px }
+  .book i { position: static; margin: 0 auto; transform: none; width: 36px; height: 36px }
+  .record.frame { font-size: 12px; min-width: 55px }
+  [data-theme-music="true"]:not([data-theme-inside="true"]) .record { position: fixed; top: 55px; right: 12px }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .guide { top: 50px }
+  .book.frame { padding: 12px; gap: 8px }
+  .book li { min-height: 44px; padding-block: 2px }
+  .book b { padding-bottom: 0 }
+  .book ul { gap: 6px }
+  .book .return { padding: 3px 16px }
+  .book i { width: 40px; height: 40px }
+  .book h2 { font-size: 16px }
+  .room { width: min(78vw,calc((100dvh - 100px) * 1.77778)) }
+  .caption { bottom: auto; top: 100%; margin-top: 4px; font-size: 12px }
+  .visit[open] .exit, .backdrop span { left: auto; right: 1.5vw; transform: none; font-size: 12px; padding: 5px }
+}
+.switch {
+  justify-content: center; gap: 8px; min-width: 88px;
+  font-weight: 700; font-size: 14px; color: var(--honey);
+}
+.switch::before {
+  content: ""; display: block; width: 14px; height: 12px;
+  border: 2px solid currentColor; border-bottom-width: 3px;
+  background: linear-gradient(135deg, transparent 54%, currentColor 55%) 0 bottom / 6px 7px no-repeat,
+              linear-gradient(45deg, currentColor 49%,transparent 50%) 5px bottom / 6px 6px no-repeat;
+}
+.switch:hover, .switch:focus-visible { color: #fff; background: #2b4a5c }
+.switch .open { display: none }
+[data-theme-scenery="true"]:not([data-theme-inside="true"]) :is(.shelf,.almanac,.controls,.guide,.ls-dock,.switch .view) { display: none }
+[data-theme-scenery="true"] .switch { margin-left: auto; opacity: .75 }
+[data-theme-scenery="true"] .switch:is(:hover,:focus-visible) { opacity: 1 }
+[data-theme-scenery="true"] .switch .open { display: inline }
+[data-theme-scenery="true"] .switch::before {
+  background: linear-gradient(90deg,transparent 40%,currentColor 40% 60%,transparent 60%);
+}
+/* Keep the scrolling area inside the lake. The banks, animals and sky
+   remain interactive even with several hundred bookmarks. */
+.shelf {
+  --rim: #75b4b5;
+  --pad: clamp(14px, 1.4vw, 22px);
+  position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%);
+  width: min(55.6vw, 1070px); height: clamp(242px, 41dvh, 512px);
+  display: flex; flex-direction: column; padding: var(--pad) var(--pad) 12px;
+  color: var(--paper); background: #082236d6;
+  border: 2px solid var(--rim); border-radius: 6px;
+  box-shadow: 0 0 0 3px #0a2135, 0 6px 0 3px #0920377a, inset 0 0 0 3px #0f324b;
+}
+[data-theme-evening="true"] .shelf, [data-dark="true"] .shelf {
+  --rim: #658ba7; background: #0b1934e3;
+}
+.shelf::before, .shelf::after {
+  content: ""; position: absolute; height: 6px; width: 6px; top: -2px;
+  background: #ffce7b; box-shadow: 0 0 0 2px #112739;
+}
+.shelf::before { left: -2px }
+.shelf::after { right: -2px }
+.pages {
+  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #80bbb6a6 transparent;
+  margin: 10px -8px 0 -4px; padding: 2px 6px 6px 4px; scroll-padding: 5px;
+}
+.top, .identity, .finder, .filters, .category, .collection > div:first-child, .bookmark {
+  display: flex; align-items: center; min-width: 0;
+}
+.top { justify-content: space-between; gap: 14px; flex: none }
+.identity { gap: 9px; flex: 0 1 180px }
+.identity img { width: 40px; height: 40px }
+.identity img { image-rendering: pixelated; flex: none }
+h1, .label b, .label small, .category strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+h1 { font-size: 20px; line-height: 1.25; font-weight: 720; margin: 0; letter-spacing: .4px }
+.label { flex: 1; min-width: 0 }
+.label b, .label small { display: block }
+.label b { font-size: 14px }
+.label small { color: var(--mint); margin-top: 4px; font-size: 12px }
+.finder {
+  gap: 12px; height: 42px; flex: 1 1 225px; background: var(--ink);
+  padding: 0 14px; border-radius: 4px; border: 2px solid var(--highlight);
+  box-shadow: inset 0 3px #071422, 0 2px #051624;
+}
+.finder:focus-within { border-color: var(--honey) }
+.finder svg { color: var(--mint); width: 19px; height: 19px; flex: none }
+.finder input { min-width: 0; flex: 1; padding: 0; color: var(--paper); background: transparent; outline: none; border: 0 }
+.finder input::placeholder { color: #98b4bf }
+.finder:focus-within kbd, [data-searching="true"] kbd { display: none }
+kbd { padding: 1px 7px; font: 12px/1.6 monospace; color: #aecdd1; border: 1px solid #365669; background: #183244; border-radius: 3px }
+.filters { justify-content: flex-end; gap: 4px; flex: none }
+.filters button, article, .ls-empty-action {
+  color: var(--paper); background: var(--plank); border-radius: 4px;
+  box-shadow: 0 3px var(--ink), inset 0 2px var(--highlight);
+  border: 2px solid var(--ink);
+}
+.filters button { height: 39px; font-weight: 600; min-width: 51px; padding: 0 11px; font-size: 13px; white-space: nowrap }
+.filters button span, .star { color: var(--honey) }
+.filters button[aria-pressed="true"], .filters button:hover, .ls-dock-item[data-active="true"], .ls-dock-item:hover {
+  background: #ffd282; color: var(--ink); box-shadow: inset 0 -3px #c37c43;
+}
+.filters button[aria-pressed="true"] span, .filters button:hover span { color: #8c452b }
+.collection + .collection { margin-top: 17px }
+.category { gap: 10px; margin-right: auto; height: 28px; font-size: 15px; color: var(--paper) }
+.category small, .tag { padding: 0 7px; border-radius: 3px; color: var(--mint); font-size: 12px; background: var(--plank) }
+.category svg { width: 19px; height: 19px }
+.category[aria-expanded="false"]::after { content: "›" }
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-top: 8px }
+article { background: #22516ac7; box-shadow: 0 2px #04182880, inset 0 1px #6298a28c; border-color: #0c263a }
+[data-theme-evening="true"] article, [data-dark="true"] article { background: #19334ecc }
+article:is(:hover,:focus-within) { border-color: #ffcb71; background: #24516a }
+.bookmark { padding: 9px 25px 9px 10px; gap: 9px; width: 100%; min-height: clamp(62px, 7.6dvh, 82px); text-align: left }
+.icon { display: grid; place-items: center; background: #f5f2dc; box-shadow: 0 2px #0b2030; }
+.icon .favicon, .icon .initial { width: 75%; height: 75%; border-radius: 2px }
+.icon, .initial, .favicon { width: 32px; height: 32px; object-fit: contain; flex: none; border-radius: 5px }
+.initial { background: #264f62; color: var(--honey); font-weight: 750 }
+.grip, .ls-menu, .ls-group-menu { width: 28px; height: 26px; color: #a6c3cd; justify-content: center }
+.grip:hover, .ls-menu:hover, .ls-group-menu:hover { color: var(--honey) }
+[data-layout="list"] .cards { grid-template-columns: 1fr; gap: 5px }
+[data-layout="list"] .bookmark { min-height: 58px; padding: 8px 60px 8px 14px }
+[data-layout="list"] .label:has(b) { display: flex; align-items: baseline; gap: 18px }
+[data-layout="list"] .label b { width: 36%; flex: none }
+.ls-empty { display: grid; justify-items: center; padding: 36px 0; gap: 18px; color: var(--mint) }
+.ls-empty-action { padding: 12px 18px; min-height: 48px; color: var(--honey); border-style: dashed }
+.ls-dock { border: 0; gap: 5px; padding: 6px 8px; bottom: max(10px, 1.55dvh, env(safe-area-inset-bottom)) }
+.ls-dock-item { width: 37px; height: 36px }
+.ls-context-menu { padding: 9px }
+.ls-menu-item { min-height: 38px }
+.bookmark .label small:empty { display: none }
+.bookmark .star { position: absolute; top: 3px; right: 6px; font-size: 12px }
+article:is(:hover,:focus-within) .star { visibility: hidden }
+@media (hover: none) {
+  .bookmark .star { left: 3px; top: 0; right: auto; text-shadow: 1px 1px #0c2334 }
+}
+@media (max-width: 1230px) {
+  .shelf { --pad: 14px }
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .identity img { width: 34px; height: 34px }
+  .top { gap: 10px }
+  .filters button { min-width: 42px; padding: 0 8px }
+  .controls button { padding: 0 11px }
+  .finder { padding-inline: 10px }
+  .identity { flex-basis: 157px }
+  .identity small { font-size: 11px }
+}
+@media (max-width: 1020px) {
+  .hud { gap: 8px }
+  .shelf { width: 61vw; --pad: 12px }
+  .identity img, kbd, .tip { display: none }
+  .controls button { padding: 0 9px }
+  .filters button, .controls button, .almanac, .switch { font-size: 12px }
+  .switch { min-width: 68px; gap: 5px }
+  .frame { height: 37px }
+  .now { font-size: 18px }
+  .almanac { gap: 5px; padding: 0 10px }
+  .weather-icon { width: 24px; height: 24px }
+  .label b { font-size: 13px }
+  .icon { width: 27px; height: 27px }
+  .bookmark { padding-left: 8px; gap: 7px }
+}
+@media (max-width: 850px) {
+  .shelf { width: 68vw }
+  .top { gap: 8px }
+  .identity { flex-basis: 120px }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .filters button { min-width: 36px; padding: 0 6px }
+  .ls-dock-item { width: 32px; height: 32px }
+  .ls-dock { gap: 2px }
+}
+@media (max-aspect-ratio: 24/25) {
+  .shelf { width: min(91vw,720px); height: 44dvh; top: 49% }
+  .top { flex-wrap: wrap; gap: 10px }
+  .identity { flex: 1 }
+  .identity img { display: block }
+  .finder { order: 3; flex-basis: 100%; height: 38px }
+  .filters button { min-width: 44px; height: 36px }
+  .ls-dock { bottom: max(9px,env(safe-area-inset-bottom)) }
+  .ls-dock-item { height: 32px }
+  .tip { display: none }
+}
+@media (max-width: 570px) {
+  .controls button { padding: 0 7px }
+  .hud { gap: 6px; inset: max(12px,env(safe-area-inset-top)) 11px auto }
+  .frame { height: 34px }
+  .almanac { padding: 0 7px; gap: 3px }
+  .switch { min-width: 45px }
+  .automatic, .switch::before { display: none }
+  .now { font-size: 16px }
+  .shelf { --pad: 11px; width: calc(100vw - 26px) }
+  .identity img { display: none }
+  h1 { font-size: 17px }
+  .cards { gap: 6px }
+  .collection + .collection { margin-top: 12px }
+  .bookmark { min-height: 54px; padding: 7px 22px 7px 7px }
+  .bookmark .label small { display: none }
+  .ls-dock { gap: 1px; padding: 4px 6px }
+  .ls-dock-item { width: 30px }
+}
+@media (max-width: 370px) {
+  .controls button { padding: 0 5px }
+  .weather-icon, .filters button span { display: none }
+  .almanac::after { font-size: 13px }
+  .identity small { max-width: 112px }
+  .icon { width: 24px; height: 24px }
+}
+@media (max-height: 690px) {
+  .shelf { --pad: 10px; padding-bottom: 7px }
+  .pages { margin-top: 5px }
+  .finder { height: 36px }
+  .top { gap: 6px }
+  .ls-dock { padding-block: 4px; bottom: 7px }
+  .ls-dock-item { height: 30px }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .shelf { top: 49%; height: 55dvh; width: 67vw }
+  .identity, .tip, .automatic, .switch::before { display: none }
+  .hud { inset: 9px 12px auto }
+  .frame { height: 32px }
+  .controls button { padding: 0 6px }
+  .switch { min-width: 48px }
+  .cards { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .bookmark { min-height: 46px; padding-block: 4px }
+  .bookmark .label small { display: none }
+}

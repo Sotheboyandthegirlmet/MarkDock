@@ -98,6 +98,28 @@ test("访客能搜索、清空、查看空星标和解锁，无法看到管理�
   assert.ok(document.querySelector('dialog[open] input[type="password"]'));
 });
 
+test("主题布局在外观设置中只渲染主题库入口，返回后恢复原有设置", async (t) => {
+  const doc = await mount(t, false);
+  await click(doc, '[data-action="settings"]');
+  const entry = 'dialog button[aria-label="主题库"]';
+  const title = () => document.querySelector("#modalTitle").textContent;
+  assert.equal(title(), "外观设置");
+  assert.match(document.querySelector(entry).textContent, /像素背包/);
+  assert.equal(document.querySelector("dialog .themeChoices, dialog .themeFiles, dialog .themeLibrary"), null);
+  await click(document, entry);
+  assert.equal(title(), "主题库");
+  assert.deepEqual(Array.from(document.querySelectorAll(".themeChoices button"), button => button.textContent.trim()),
+    ["Linear", "像素背包", "松湖物语"]);
+  assert.deepEqual(Array.from(document.querySelectorAll(".themeHeading a[download]"), link => link.pathname),
+    ["/themes/pixel.zip", "/themes/pine-lake.zip"]);
+  assert.ok(document.querySelector('.themeFiles input[type="file"]'));
+  assert.equal(document.querySelector("dialog .swatches"), null);
+  await click(document, 'dialog [aria-label="返回外观设置"]');
+  assert.equal(title(), "外观设置");
+  assert.equal(document.activeElement, document.querySelector(entry));
+  assert.equal(document.querySelectorAll("dialog .md-panel .toggle").length, 2);
+});
+
 test("管理员保留拖拽、空分类添加、书签字段、排序、删除确认与系统设置", async (t) => {
   const doc = await mount(t, true);
   assert.equal(doc.querySelectorAll(".grip").length, 2);

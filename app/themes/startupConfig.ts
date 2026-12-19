@@ -1,4 +1,5 @@
 import { assetType, requireValid, resolveAsset, type Assets } from "./assets.ts";
+import type { ThemeVersion } from "./template.ts";
 
 export const periods = ["morning", "afternoon", "evening", "night"] as const;
 export const sizes = { cover: "cover", contain: "contain", stretch: "100% 100%", height: "auto 100%" };
@@ -53,8 +54,8 @@ export function startupImages(config: Startup, assets: Assets) {
   return images;
 }
 
-export function parseStartup(value: unknown, apiVersion: 1 | 2, assets: Assets): Startup | undefined {
-  if (apiVersion !== 2 || value === undefined) return;
+export function parseStartup(value: unknown, apiVersion: ThemeVersion, assets: Assets): Startup | undefined {
+  if (apiVersion < 2 || value === undefined) return;
   // Existing packages could supply an invalid standalone background and still load.
   if (value === null || typeof value !== "object" || Array.isArray(value)) return;
   if (Object.keys(value).every(name => name === "background")) return;

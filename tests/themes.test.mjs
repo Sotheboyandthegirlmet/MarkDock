@@ -210,11 +210,50 @@ test("v2 支持导航类名、搜索、明暗切换和新建菜单，拒绝重�
   const theme = await parseTheme(template(html.replace("<ls-dock>", '<ls-dock class="tools gap-4">') + actions.join("")));
   assert.equal(theme.dockClass, "tools gap-4");
   await assert.rejects(parseTheme(template(html + "<ls-dock></ls-dock>")), /只允许一个/);
-  for (const apiVersion of [0, 3, "2", null]) {
+  for (const apiVersion of [0, 4, "2", "3", null]) {
     const meta = strToU8(JSON.stringify({ name: "测试", apiVersion }));
     await assert.rejects(parseTheme(pack({ "theme.json": meta })), /apiVersion/);
   }
 });
+test("v3 继承 v2 模板能力，脚本只能由清单显式声明，禁止内联执行和其他入口", async () => {
+  const meta = JSON.parse(new TextDecoder().decode(files["theme.json"]));
+  const entry = { entry: "theme.js", permissions: [] };
+  const manifest = (script, apiVersion = 3) => strToU8(JSON.stringify({ ...meta, apiVersion, script }));
+  const v3 = (changes = {}) => zipSync({ ...files, "theme.json": manifest(entry), "theme.js": strToU8("throw 1"), ...changes });
+  const theme = await parseTheme(v3());
+  assert.equal(theme.apiVersion, 3);
+  assert.equal(theme.script, "throw 1");
+  assert.ok(theme.layouts.preview && theme.components.dock && theme.tokens && theme.startup);
+  assert.match(theme.systemCSS, /@font-face/);
+  assert.equal(unpack(pack({ "theme.json": manifest(undefined) })).script, undefined);
+  for (const apiVersion of [1, 2]) {
+    assert.throws(() => unpack(v3({ "theme.json": manifest(entry, apiVersion) })), /apiVersion 3/);
+  }
+  const grants = ["events", "ui", "bookmarks", "appearance", "storage"];
+  const granted = unpack(v3({ "theme.json": manifest({ ...entry, permissions: grants }) }));
+  assert.deepEqual(granted.permissions, grants);
+  assert.match(granted.storageId, /^[a-f0-9]{64}$/);
+  for (const script of [undefined, null, "theme.js", { entry: "./theme.js" }, { ...entry, permissions: ["network"] },
+    { ...entry, permissions: ["storage", "storage"] }, { ...entry, permissions: "ui" },
+    { entry: "https://example.org/theme.js" }, { ...entry, extra: true }]) {
+    assert.throws(() => unpack(v3({ "theme.json": manifest(script) })), /入口|权限/);
+  }
+  assert.throws(() => unpack(pack({ "theme.json": manifest(entry) })), /缺少 theme.js/);
+  for (const invalid of [new Uint8Array([255]), strToU8("\0"), strToU8("字".repeat(22000))]) {
+    assert.throws(() => unpack(v3({ "theme.js": invalid })));
+  }
+  assert.deepEqual(unpack(v3({ "scripts/other.js": strToU8("42") })).modules, { "scripts/other.js": "42" });
+  assert.throws(() => unpack(v3({ "scripts/nested/other.js": strToU8("42") })), /不支持的文件/);
+  for (const tag of ["<script>42</script>", '<div onclick="x"></div>']) {
+    await assert.rejects(parseTheme(v3({ "index.html": strToU8(html + tag) })), /不支持/);
+  }
+  for (const tag of ['<ls-button name="go!">Go</ls-button>', '<ls-button name="go"><ls-action name="settings">设置</ls-action></ls-button>',
+    '<div data-theme-id="clock"></div><p data-theme-id="clock"></p>',
+    '<span data-theme-id="clock"><ls-action name="settings">设置</ls-action></span>']) {
+    await assert.rejects(parseTheme(v3({ "index.html": strToU8(html + tag) })), /脚本控件|嵌套|data-theme-id/);
+  }
+});
+
 test("拒绝脚本、事件、任意链接、未知动作和越界文件", async () => {
   for (const part of [
     "<script></script>",
@@ -357,15 +396,85 @@ test("文档示例可以与最小首页组合并通过缓存复验", async () =>
   const docs = readFileSync("docs/THEME.md", "utf8");
   const snippets = (section) => Array.from(docs.split("## " + section)[1].split("\n## ")[0]
     .matchAll(/```html\s+([\s\S]*?)```/g), (match) => match[1]);
-  const [card, sidebar] = snippets("重排首页与状态");
+  const [card, sidebar, search, category] = snippets("重排首页与状态");
   const [form] = snippets("系统布局插槽");
   const [home] = snippets("最小主题");
   const theme = await parseTheme(pack({
     "index.html": strToU8(sidebar + home),
     "components/bookmark.html": strToU8(card),
+    "components/search.html": strToU8(search),
+    "components/category.html": strToU8(category),
     "dialogs/bookmark.html": strToU8(form),
   }));
   const { restoreTheme } = await import("../app/themes/template.ts");
   assert.deepEqual(restoreTheme(theme).layouts, theme.layouts);
   assert.throws(() => restoreTheme({ ...theme, sources: { "dialogs/login.html": "<input>" } }), /login.html/);
+});
+
+test("远山文档可独立组包，内容与源码、发布 ZIP 一致，换景、调色及恢复可用", async t => {
+  const docs = readFileSync("docs/THEME.md", "utf8").replaceAll("\r\n", "\n");
+  const section = docs.split("## 完整脚本主题\n")[1].split("\n## ")[0];
+  const snippets = section.matchAll(/\*\*([\w.]+)\*\*\n\n```\w+\n([\s\S]*?)```/g);
+  const files = Object.fromEntries(Array.from(snippets, ([, path, code]) => [path, strToU8(code)]));
+  const shipped = unzipSync(readFileSync("public/themes/ridges.zip"));
+  assert.deepEqual(Object.keys(files).sort(), readdirSync("themes/ridges").sort());
+  assert.deepEqual(files, { ...shipped });
+  for (const [path, data] of Object.entries(files))
+    assert.deepEqual(Buffer.from(data), readFileSync("themes/ridges/" + path));
+
+  const { loadEngine, createSession } = await import("../app/themes/sandbox/engine.ts");
+  const { settingValues } = await import("../app/themes/sandbox/settings.ts");
+  const { script, permissions, settings, canvases } = await parseTheme(zipSync(files));
+  const engine = await loadEngine();
+  function start(storage) {
+    const vm = createSession(engine, { type: "run", source: script, config: {
+      permissions, canvases, storage, settings: settingValues(settings),
+      viewport: { width: 800, height: 600, scrollY: 0 },
+    } });
+    t.after(() => vm.dispose());
+    return vm.execute;
+  }
+  const run = start("{}");
+  const first = run();
+  assert.equal(first.type, "complete");
+  assert.ok(first.draw.some(([, op, color]) => op === "fillStyle" && color === "#ee8355"));
+  const changed = run({ name: "settings", value: { sun: "#ffda67" } });
+  assert.ok(changed.draw.some(([, op, color]) => op === "fillStyle" && color === "#ffda67"));
+  const next = run({ name: "action", value: "next" });
+  assert.notDeepEqual(next.draw, changed.draw);
+  assert.equal(next.changes.find(change => change.id === "plate").value, "远山　/　02");
+  assert.deepEqual(start(next.storage)().changes, next.changes);
+});
+
+test("主题 API 文档示例可以直接组包、预览和恢复，读写限于同一 ZIP", async () => {
+  const docs = readFileSync("docs/THEME.md", "utf8").replaceAll("\r\n", "\n");
+  const code = (heading, lang) => docs.split("## " + heading + "\n")[1].split("\n## ")[0]
+    .split("```" + lang + "\n")[1].split("```")[0];
+  const minimal = (lang) => code("最小主题", lang);
+  const example = (lang) => code("JavaScript 沙盒", lang);
+  const files = {
+    "theme.json": strToU8(example("json")),
+    "index.html": strToU8(minimal("html").replace("</h1>", "</h1>\n" + example("html"))),
+    "style.css": strToU8(minimal("css") + example("css")),
+    "theme.js": strToU8(example("js")),
+  };
+  const bytes = zipSync(files);
+  const theme = await parseTheme(bytes);
+  const { restoreScript } = await import("../app/themes/sandbox/script.ts");
+  const restored = restoreScript(bytes);
+  assert.deepEqual(restored.permissions, theme.permissions);
+  assert.equal(restored.storageId, theme.storageId);
+  assert.notEqual(restoreScript(zipSync({ ...files, "style.css": strToU8("") })).storageId, theme.storageId);
+  const { loadEngine, createSession } = await import("../app/themes/sandbox/engine.ts");
+  const session = createSession(await loadEngine(), { type: "run", source: restored.script, config: {
+    permissions: restored.permissions, storage: '{"count":1}', bookmarks: { bookmarks: 6, categories: 2, pinned: 0, starred: 1 },
+    appearance: { accent: "#6558df", layout: "grid", dark: false }, viewport: { width: 800, height: 600, scrollY: 0 },
+  } });
+  try {
+    assert.ok(session.execute().changes.some((change) => change.value === "专注 1 次 · 6 枚书签"));
+    assert.equal(session.execute({ name: "action", value: "add" }).storage, '{"count":2}');
+    assert.equal(session.execute({ name: "action", value: "reset" }).storage, '{"count":0}');
+  } finally {
+    session.dispose();
+  }
 });

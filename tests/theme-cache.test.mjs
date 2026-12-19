@@ -13,7 +13,9 @@ const require = createRequire(import.meta.url);
 process.env.MARKDOCK_THEME_CSS = readFileSync(require.resolve("tailwindcss/theme.css"), "utf8");
 process.env.MARKDOCK_THEME_COMPILER = "test-compiler";
 process.env.MARKDOCK_PIXEL_VERSION = "test-pixel";
+process.env.MARKDOCK_PINE_LAKE_VERSION = "test-lake";
 const { discardPackage, loadTheme, savePackage } = await import("../app/themes/cache.ts");
+const { addLocal, listLocal, localSource, readItem, removeLocal, selectLocal } = await import("../app/themes/library.ts");
 const zip = readFileSync("public/themes/pixel.zip");
 const file = new File([zip], "theme.zip");
 test.beforeEach(() => {
@@ -102,6 +104,52 @@ test("编译器更新或缓存损坏时从原包重建，缓存模板仍受白�
   await assert.rejects(loadTheme(key), /重新导入/);
 });
 
+test("v3 脚本只取自原 ZIP，编译缓存不能添加或替换脚本", async () => {
+  const files = unzipSync(zip);
+  const source = 'console.log("original")';
+  files["theme.json"] = strToU8(JSON.stringify({ name: "缓存", apiVersion: 3, script: { entry: "theme.js" } }));
+  files["theme.js"] = strToU8(source);
+  const result = await loadTheme(new File([zipSync(files)], "v3.zip"));
+  const key = await savePackage(result);
+  await editEntry(key, (entry) => {
+    assert.equal(entry.compiled.script, undefined);
+    entry.compiled.script = "throw 1";
+    entry.compiled.permissions = ["bookmarks", "storage"];
+    entry.compiled.storageId = "fake";
+  });
+  const warm = await loadTheme(key);
+  assert.equal(warm.cached, true);
+  assert.equal(warm.theme.script, source);
+  assert.deepEqual(warm.theme.permissions, []);
+  assert.equal(warm.theme.storageId, undefined);
+  assert.equal(restoreTheme({ ...warm.theme, script: "throw 1" }).script, undefined);
+  assert.throws(() => restoreTheme({ ...warm.theme, apiVersion: 4 }), /apiVersion/);
+  const legacy = await savePackage(await loadTheme(file));
+  await editEntry(legacy, (entry) => { entry.compiled.script = "throw 1"; });
+  assert.equal((await loadTheme(legacy)).theme.script, undefined);
+});
+
+test("命中缓存也从原始 ZIP 恢复设置和模块，忽略编译对象中的替换内容", async () => {
+  const files = unzipSync(zip);
+  const settings = [{ key: "stars", label: "星光", type: "switch", default: true }];
+  files["theme.json"] = strToU8(JSON.stringify({ name: "模块缓存", apiVersion: 3, settings, script: { entry: "theme.js" } }));
+  files["theme.js"] = strToU8("import './scripts/init.js'");
+  files["scripts/init.js"] = strToU8("console.log('ok')");
+  const result = await loadTheme(new File([zipSync(files)], "modules.zip"));
+  const key = await savePackage(result);
+  await editEntry(key, ({ compiled }) => {
+    assert.equal(compiled.modules, undefined);
+    assert.equal(compiled.settings, undefined);
+    compiled.modules = { "scripts/init.js": "throw 1" };
+    compiled.settings = [];
+  });
+  const warm = await loadTheme(key);
+  assert.equal(warm.cached, true);
+  assert.deepEqual(warm.theme.settings, settings);
+  assert.equal(warm.theme.storageId, result.theme.storageId);
+  assert.equal(warm.theme.modules["scripts/init.js"], "console.log('ok')");
+});
+
 test("缓存恢复时重新绑定图片和媒体，损坏的媒体从 ZIP 重建", async () => {
   const files = unzipSync(zip);
   const video = "assets/sky.mp4";
@@ -125,10 +173,35 @@ test("内置包命中免下载，只有内置资源版本变化才重新下载",
   await editEntry("pixel", (entry) => { entry.compiler = "old"; });
   assert.equal((await loadTheme("pixel")).cached, false);
   assert.equal(fetch.mock.callCount(), 1);
-  await editEntry("pixel", (entry) => { entry.pixelVersion = "previous"; });
+  await editEntry("pixel", (entry) => { entry.builtinVersion = "previous"; });
   assert.equal((await loadTheme("pixel")).cached, false);
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(fetch.mock.calls[1].arguments[0], "/themes/pixel.zip?v=test-pixel");
+});
+
+test("松湖物语与像素背包独立缓存，升级松湖时不影响旧版背包缓存", async t => {
+  const pine = readFileSync("public/themes/pine-lake.zip");
+  const fetch = t.mock.method(global, "fetch", async url => new Response(url.includes("pine-lake") ? pine : zip));
+  await loadTheme("pixel");
+  await editEntry("pixel", entry => {
+    entry.pixelVersion = entry.builtinVersion;
+    delete entry.builtinVersion;
+  });
+  const first = await loadTheme("pine-lake");
+  assert.equal(first.key, "pine-lake");
+  assert.equal(first.cached, false);
+  const warm = await loadTheme("pine-lake");
+  assert.equal(warm.cached, true);
+  assert.equal(warm.theme.name, "松湖物语");
+  assert.ok(warm.theme.modules["scripts/cabin.js"]);
+  assert.deepEqual(warm.theme.settings, first.theme.settings);
+  assert.equal(warm.theme.storageId, first.theme.storageId);
+  await editEntry("pine-lake", entry => { entry.builtinVersion = "previous"; });
+  assert.equal((await loadTheme("pine-lake")).cached, false);
+  assert.equal((await loadTheme("pixel")).cached, true);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
+    "/themes/pixel.zip?v=test-pixel", "/themes/pine-lake.zip?v=test-lake", "/themes/pine-lake.zip?v=test-lake",
+  ]);
 });
 
 test("首屏提前读取当前包，恢复复用同一笔读取，换包时忽略旧数据", async t => {
@@ -173,6 +246,38 @@ test("IndexedDB 不可用时仍可通过旧版 Base64 保存、读取和迁移",
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(loadTheme(key, controller.signal), { name: "AbortError" });
+});
+
+test("旧版单包进入本机列表，切换不删除上一份，重复导入去重，移除只影响选中条目", async t => {
+  const dom = new JSDOM("", { url: "http://localhost/" });
+  global.localStorage = dom.window.localStorage;
+  t.after(() => { delete global.localStorage; dom.window.close(); });
+  const previous = await loadTheme(file);
+  const checksum = zip.reduce((value, byte) => Math.imul(value ^ byte, 16777619), 2166136261) >>> 0;
+  const oldKey = "idb:" + zip.length + ":" + checksum;
+  assert.match(previous.key, /^idb:[0-9a-f]{64}$/);
+  await savePackage({ ...previous, key: oldKey });
+  localStorage.setItem("markdock.zip", oldKey);
+  const [old] = await listLocal(oldKey);
+  assert.equal(old.name, "像素背包");
+  const other = await loadTheme(new File([readFileSync("public/themes/linear.zip")], "second.zip"));
+  const second = await addLocal(other);
+  selectLocal(second);
+  await addLocal(other);
+  assert.equal((await listLocal(localStorage.getItem("markdock.zip"))).length, 2);
+  assert.equal((await readItem(old)).theme.name, old.name);
+  assert.throws(() => removeLocal(second), /切换/);
+  selectLocal(old);
+  removeLocal(second);
+  assert.deepEqual(await listLocal(oldKey), [old]);
+  assert.equal((await loadTheme(oldKey)).cached, true);
+  global.indexedDB = undefined;
+  const fallback = await addLocal(other);
+  selectLocal(fallback);
+  const key = localStorage.getItem("markdock.zip");
+  assert.ok(key.startsWith("local:"));
+  assert.equal((await loadTheme(localSource(key))).theme.name, other.theme.name);
+  assert.equal((await listLocal(key)).length, 2);
 });
 
 test("超过 1 MiB 的视频主题可缓存恢复，禁用 IndexedDB 时不写入大体积 Base64", async () => {

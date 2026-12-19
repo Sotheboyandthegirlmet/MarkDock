@@ -1,7 +1,7 @@
-import { unzipSync } from "fflate";
+import { readArchive } from "./archive.ts";
 import { compile } from "tailwindcss";
 import { componentNames, componentPath, parseTemplate, type CompiledTheme } from "./template.ts";
-import { assetPath, assetType, maxMedia, maxPackage, maxZip, requireValid, type Assets } from "./assets.ts";
+import { assetPath, assetType, maxZip, requireValid, type Assets } from "./assets.ts";
 import { svgImage } from "./svg.ts";
 import { parseTokens } from "./tokens.ts";
 import { compileSystem } from "./system.ts";
@@ -16,53 +16,13 @@ export function encode(bytes: Uint8Array) {
 }
 
 export function unpack(bytes: Uint8Array) {
-  requireValid(bytes.length <= maxPackage, "压缩包不能超过 9 MiB（普通文件 1 MiB，音视频额外 8 MiB）");
-  const seen = new Set<string>();
-  let total = 0;
-  let mediaSize = 0;
-  let mediaCompressed = 0;
-  const files = unzipSync(bytes, {
-    filter({ name, originalSize, size }) {
-      requireValid(!seen.has(name) && seen.size < 72, "文件重名或超过 72 个文件");
-      seen.add(name);
-      const mime = assetType(name);
-      if (mime && /^(video|audio)\//.test(mime)) {
-        mediaSize += Math.max(originalSize, size);
-        mediaCompressed += size;
-        requireValid(mediaSize <= maxMedia, "音视频合计不能超过 8 MiB");
-      } else {
-        total += Math.max(originalSize, size);
-        requireValid(total <= 3 * maxZip, "普通文件解压后不能超过 3 MiB");
-      }
-      if (["assets/", "components/", "dialogs/", "states/"].includes(name)) return false;
-      requireValid(
-        mime || /^(theme\.json|index\.html|style\.css|preview\.webp)$/.test(name) ||
-          componentNames.some((key) => name === componentPath(key)) ||
-          layoutNames.some((key) => name === layoutPath(key)),
-        "不支持的文件：" + name.slice(0, 80),
-      );
-      if ((!mime && name !== "preview.webp") || mime === "image/svg+xml")
-        requireValid(originalSize <= 64 * 1024 && size <= 64 * 1024, "单个文本文件不能超过 64 KiB");
-      return true;
-    },
-  });
-  requireValid(bytes.length - mediaCompressed <= maxZip, "除音视频外，压缩包不能超过 1 MiB");
-  function read(name: string) {
-    requireValid(files[name], "缺少 " + name);
-    return new TextDecoder("utf-8", { fatal: true }).decode(files[name]);
-  }
-  const meta = JSON.parse(read("theme.json"));
-  requireValid(
-    (meta?.apiVersion === 1 || meta?.apiVersion === 2) &&
-      typeof meta.name === "string" && meta.name.trim() && meta.name.length <= 40,
-    "请检查主题名和 apiVersion",
-  );
+  const { files, read, meta, script } = readArchive(bytes);
   const sources: CompiledTheme["sources"] = {};
   const assets: Assets = {};
   for (const [name, file] of Object.entries(files)) {
     const mime = assetType(name);
     if (!mime) continue;
-    requireValid(meta.apiVersion === 2 || /\.(png|webp|jpg|woff2)$/.test(name), "新增资源格式需要 apiVersion 2");
+    requireValid(meta.apiVersion >= 2 || /\.(png|webp|jpg|woff2)$/.test(name), "新增资源格式需要 apiVersion 2");
     if (mime === "image/svg+xml") {
       try {
         files[name] = svgImage(read(name));
@@ -76,13 +36,13 @@ export function unpack(bytes: Uint8Array) {
   for (const key of componentNames) {
     const file = componentPath(key);
     if (!files[file]) continue;
-    requireValid(meta.apiVersion === 2, "组件模板需要 apiVersion 2");
+    requireValid(meta.apiVersion >= 2, "组件模板需要 apiVersion 2");
     sources[key] = read(file);
   }
   for (const name of layoutNames) {
     const file = layoutPath(name);
     if (!files[file]) continue;
-    requireValid(meta.apiVersion === 2, "系统布局需要 apiVersion 2");
+    requireValid(meta.apiVersion >= 2, "系统布局需要 apiVersion 2");
     sources[file] = read(file);
   }
   const css = read("style.css");
@@ -105,18 +65,24 @@ export function unpack(bytes: Uint8Array) {
   requireValid(!css.includes("\0") && !/url\s*\(/i.test(checked), "请检查 CSS 资源路径");
   // Only literal, already resolved local URL candidates. No string or var() sources.
   const sets = checked.replace(/image-set\(\s*\0\s+[\d.]+x(?:\s*,\s*\0\s+[\d.]+x)*\s*\)/gi, "");
-  requireValid(!/image-set\s*\(/i.test(meta.apiVersion === 2 ? sets : checked), "image-set 仅支持本地 url() 和倍率");
+  requireValid(!/image-set\s*\(/i.test(meta.apiVersion >= 2 ? sets : checked), "image-set 仅支持本地 url() 和倍率");
   let index = 0;
   const style = checked.replace(/\0/g, () => urls[index++]);
   const color = meta.startup?.background;
   const background = typeof color === "string" && startupColor.test(color) ? color : undefined;
   const startup = parseStartup(meta.startup, meta.apiVersion, assets);
   return {
-    apiVersion: meta.apiVersion as 1 | 2,
+    apiVersion: meta.apiVersion as CompiledTheme["apiVersion"],
+    script: script?.script,
+    settings: script?.settings ?? [],
+    modules: script?.modules,
+    permissions: script?.permissions ?? [],
+    storageId: script?.storageId,
+    fps: script?.fps,
     name: meta.name as string,
     pixelChrome: meta.apiVersion === 1 && meta.chrome === "pixel",
     tokens: parseTokens(meta.tokens, meta.apiVersion),
-    system: meta.apiVersion === 2 ? meta.system : undefined,
+    system: meta.apiVersion >= 2 ? meta.system : undefined,
     systemCSS: compileSystem(meta.system, meta.apiVersion, assets),
     background,
     startup,
@@ -129,7 +95,7 @@ export function unpack(bytes: Uint8Array) {
 
 export async function parseTheme(bytes: Uint8Array) {
   const { style, ...compiled } = unpack(bytes);
-  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
+  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets, compiled.permissions);
   const tw = await compile(process.env.MARKDOCK_THEME_CSS! + "\n@tailwind utilities;");
   return { ...compiled, ...template, css: tw.build([...classes]) + "\n" + style };
 }

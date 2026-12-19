@@ -1,15 +1,21 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { restoreTheme, type CompiledTheme, type Theme } from "./template.ts";
 import { maxPackage, maxZip } from "./assets.ts";
 import { themeDB } from "./startup.ts";
+import { builtinURL, isBuiltin, type Builtin } from "./builtins.ts";
 
-export const pixelURL = "/themes/pixel.zip";
 const compiler = process.env.MARKDOCK_THEME_COMPILER;
-const pixelVersion = process.env.MARKDOCK_PIXEL_VERSION;
+const versions: Record<Builtin, string | undefined> = {
+  pixel: process.env.MARKDOCK_PIXEL_VERSION,
+  "pine-lake": process.env.MARKDOCK_PINE_LAKE_VERSION,
+};
 
 type Entry = {
   bytes: Uint8Array;
   source: string;
-  pixelVersion?: string;
+  builtinVersion?: string;
+  pixelVersion?: string; // Legacy cache entries for the first bundled ZIP.
   compiler?: string;
   compiled: CompiledTheme;
   checksum: number;
@@ -66,8 +72,13 @@ function checksum(value: string | Uint8Array, hash = 2166136261) {
   return hash >>> 0;
 }
 
-function sourceKey(bytes: Uint8Array) {
-  return "idb:" + bytes.length + ":" + checksum(bytes);
+export const packageId = (bytes: Uint8Array) => bytesToHex(sha256(bytes));
+
+function sourceKey(bytes: Uint8Array, previous?: string) {
+  // Previously installed ZIPs use the original length/checksum key. New library
+  // entries share the content identity used by the server and theme settings.
+  if (previous && /^idb:\d+:\d+$/.test(previous)) return "idb:" + bytes.length + ":" + checksum(bytes);
+  return "idb:" + packageId(bytes);
 }
 
 function outputChecksum({ apiVersion, name, html, css, pixelChrome, background, startup, tokens, system, sources, assets }: CompiledTheme) {
@@ -82,8 +93,8 @@ async function write({ theme, bytes, key }: LoadedTheme) {
   const compiled = { apiVersion, name, pixelChrome, background, startup, tokens, system, html, css, sources, assets };
   const entry: Entry = {
     bytes,
-    source: key === "pixel" ? sourceKey(bytes) : key,
-    pixelVersion: key === "pixel" ? pixelVersion : undefined,
+    source: isBuiltin(key) ? sourceKey(bytes) : key,
+    builtinVersion: isBuiltin(key) ? versions[key] : undefined,
     compiler,
     compiled,
     checksum: outputChecksum(compiled),
@@ -91,8 +102,8 @@ async function write({ theme, bytes, key }: LoadedTheme) {
   await access("readwrite", (store) => store.put(entry, key));
 }
 
-async function fetchPixel(signal?: AbortSignal) {
-  const response = await fetch(pixelURL + "?v=" + pixelVersion, { signal });
+async function fetchBuiltin(key: Builtin, signal?: AbortSignal) {
+  const response = await fetch(builtinURL(key) + "?v=" + versions[key], { signal });
   if (!response.ok) throw new Error("无法读取内置主题");
   return new Uint8Array(await response.arrayBuffer());
 }
@@ -101,7 +112,7 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
   signal?.throwIfAborted();
   let bytes: Uint8Array | undefined;
   let key: string;
-  if (typeof input === "string" && (input === "pixel" || input.startsWith("idb:"))) {
+  if (typeof input === "string" && (isBuiltin(input) || input.startsWith("idb:"))) {
     key = input;
   } else {
     if (typeof input !== "string" && input.size > maxPackage) throw new Error("压缩包不能超过 9 MiB");
@@ -110,7 +121,7 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
       : new Uint8Array(await input.arrayBuffer());
     key = sourceKey(bytes);
   }
-  const pixel = key === "pixel";
+  const builtin = isBuiltin(key) ? key : undefined;
   // Consume the head script's read only for the selected package. Validate it like any other entry.
   const early = typeof window !== "undefined" && signal ? window.__markdockRead : undefined;
   const entry: Entry | undefined = await (early?.key === key
@@ -122,27 +133,33 @@ export async function loadTheme(input: string | File, signal?: AbortSignal): Pro
   if (
     entry?.bytes instanceof Uint8Array &&
     entry.bytes.length <= maxPackage &&
-    entry.source === sourceKey(entry.bytes) &&
-    (pixel ? entry.pixelVersion === pixelVersion : entry.source === key) &&
+    entry.source === sourceKey(entry.bytes, entry.source) &&
+    (builtin ? (entry.builtinVersion ?? entry.pixelVersion) === versions[builtin] : entry.source === key) &&
     (!bytes || bytes.every((value, i) => entry.bytes[i] === value))
   ) {
     bytes = entry.bytes;
     try {
       if (entry.compiler === compiler && entry.checksum === outputChecksum(entry.compiled)) {
-        return { theme: restoreTheme(entry.compiled), key, bytes, cached: true };
+        const script = entry.compiled.apiVersion === 3
+          ? (await import("./sandbox/script.ts")).restoreScript(bytes)
+          : undefined;
+        signal?.throwIfAborted();
+        return { theme: restoreTheme(entry.compiled, script), key, bytes, cached: true };
       }
     } catch {
+      signal?.throwIfAborted();
       // Invalid cached output can be rebuilt from the original ZIP below.
     }
   }
-  if (!pixel && !bytes) throw new Error("找不到已保存的主题，请重新导入 ZIP");
-  const [{ parseTheme }, zip] = await Promise.all([import("./parse.ts"), bytes ?? fetchPixel(signal)]);
+  const source = bytes ?? (builtin ? fetchBuiltin(builtin, signal) : undefined);
+  if (!source) throw new Error("找不到已保存的主题，请重新导入 ZIP");
+  const [{ parseTheme }, zip] = await Promise.all([import("./parse.ts"), source]);
   signal?.throwIfAborted();
   const theme = await parseTheme(zip);
   signal?.throwIfAborted();
   const result = { theme, bytes: zip, key, cached: false };
-  // New imports are staged only in memory until Apply. Existing entries can be refreshed.
-  if (pixel || input === key) void write(result).catch(() => {});
+  // The library decides where to store new imports. Never persist a private download here.
+  if (builtin || input === key) void write(result).catch(() => {});
   return result;
 }
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
+  ArrowLeft,
   ArrowUpDown,
   BookOpen,
   Bookmark as BookmarkIcon,
@@ -24,6 +25,7 @@ import {
   ArrowUpToLine,
   Monitor,
   Moon,
+  Palette,
   PanelLeft,
   PanelTop,
   Pencil,
@@ -48,6 +50,7 @@ import { arrange } from "./themes/HostLayout";
 import type { Layout } from "./themes/layouts";
 import ThemePage from "./themes/ThemePage";
 import { resolveTokens } from "./themes/tokens";
+import { ThemeLibrary } from "./themes/ThemeLibrary";
 import { readPreference, useTheme } from "./themes/useTheme";
 import SortList, { SortArea, SortableCard } from "./SortList";
 
@@ -92,6 +95,7 @@ type Modal = {
     | "deleteBookmark"
     | "sort"
     | "copy";
+  panel?: "themes";
   cat?: Category;
   book?: Bookmark;
   edit?: boolean;
@@ -100,6 +104,7 @@ const titles = {
   login: "管理员登录",
   logout: "退出登录",
   settings: "外观设置",
+  themes: "主题库",
   site: "站点设置",
   category: "新建分类",
   bookmark: "添加书签",
@@ -109,6 +114,13 @@ const titles = {
   sort: "调整顺序",
   copy: "复制链接",
 };
+
+function onBackdrop(event: React.MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false;
+  const rect = event.currentTarget.getBoundingClientRect();
+  return event.clientX < rect.left || event.clientX >= rect.right ||
+    event.clientY < rect.top || event.clientY >= rect.bottom;
+}
 
 function SymbolIcon({ symbol }: { symbol: Category["symbol"] }) {
   const Icon = icons[symbol];
@@ -249,12 +261,12 @@ function PreviewBar({ fields, layout, issue }: { fields: Record<string, React.Re
 }
 
 export default function Navigation({ initial }: { initial: Board }) {
-  const themes = useTheme();
+  const [data, setData] = useState(initial);
+  const { admin, categories, bookmarks, site } = data;
+  const themes = useTheme(admin);
   const { theme } = themes;
   const frame = useRef<HTMLIFrameElement>(null);
   const top = () => (frame.current?.contentWindow ?? window).scrollTo({ top: 0 });
-  const [data, setData] = useState(initial);
-  const { admin, categories, bookmarks, site } = data;
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<number[]>([]);
@@ -334,6 +346,7 @@ export default function Navigation({ initial }: { initial: Board }) {
     if (e.type === "contextmenu" && menu?.trigger === anchor && menu.x === e.clientX && menu.y === e.clientY) return;
     setMenu({
       trigger: anchor,
+      fromPointer: e.type === "click" ? e.detail > 0 : !!pointer,
       x: pointer ? e.clientX : r.left,
       y: pointer ? e.clientY : r.bottom + 4,
       ...options,
@@ -350,7 +363,11 @@ export default function Navigation({ initial }: { initial: Board }) {
   }
   const search = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const { book, cat, type } = modal || {};
+  const settingsLink = useRef<HTMLButtonElement>(null);
+  const focusSettingsLink = useRef(false);
+  const backdropDown = useRef(false);
+  const { book, cat, type, panel } = modal || {};
+  const inLibrary = type === "settings" && panel === "themes";
   const selected = categories.find((c) => c.id === filter);
   const title = filter === "starred" ? "星标书签" : (selected?.name ?? "全部书签");
   const matches = bookmarks.filter((b) => {
@@ -381,9 +398,22 @@ export default function Navigation({ initial }: { initial: Board }) {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
-  useEffect(() => {
-    if (modal) dialog.current?.showModal();
-    else dialog.current?.close();
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    backdropDown.current = false;
+    if (!modal) {
+      node.close();
+      node.inert = false;
+      node.style.removeProperty("--dismiss-duration");
+    } else {
+      if (!node.open) node.showModal();
+      node.scrollTop = 0;
+      // Native showModal otherwise chooses the first button, even when a theme reorders the form.
+      const target = focusSettingsLink.current && modal.type === "settings" ? settingsLink.current :
+        node.querySelector<HTMLElement>(type === "login" || type === "unlock" ? 'input[type="password"]' : "#modalTitle");
+      focusSettingsLink.current = false;
+      target?.focus({ preventScroll: true });
+    }
   }, [modal]);
   function customize(change: Partial<typeof prefs>) {
     const value = { ...prefs, ...change };
@@ -424,17 +454,17 @@ export default function Navigation({ initial }: { initial: Board }) {
   function dismiss() {
     const node = dialog.current;
     if (pending || !node || node.inert) return;
-    const entry = system && node.getAnimations().find((animation) =>
+    const entry = node.getAnimations?.().find((animation) =>
       animation instanceof CSSAnimation && animation.animationName.startsWith("md-enter"));
     if (!entry || !entry.currentTime) return open(null);
     // Keep the native modal in the top layer until the exit finishes. Never delay
     // submitting a form, switching panels or changing themes.
+    // ::backdrop is a separate top-layer box. Fade it for the remaining
+    // duration even when dismissing halfway through the entrance.
+    node.style.setProperty("--dismiss-duration", Number(entry.currentTime) + "ms");
     node.inert = true;
     entry.reverse();
-    const finish = () => {
-      node.inert = false;
-      open(null);
-    };
+    const finish = () => open(null);
     entry.finished.then(finish, finish);
   }
   function manage(next: Modal) {
@@ -540,11 +570,20 @@ export default function Navigation({ initial }: { initial: Board }) {
     manage(categories.length ? { type: "bookmark", cat: category } : { type: "category" });
   const editing = (type === "category" && cat) || (type === "bookmark" && book);
   const deleting = type === "deleteBookmark" || type === "deleteCategory";
-  const inFrame = theme?.apiVersion === 2;
+  const inFrame = !!theme && theme.apiVersion >= 2;
   const layout = type ? theme?.layouts[type] : undefined;
+  function switchSettings(library: boolean, event?: React.MouseEvent) {
+    focusSettingsLink.current = !event?.detail;
+    open({ type: "settings", panel: library ? "themes" : undefined });
+  }
   const header = type && (
     <div className="dialogTitle">
-      <h2 id="modalTitle">
+      {inLibrary && (
+        <button ref={settingsLink} type="button" className="icon" aria-label="返回外观设置" onClick={e => switchSettings(false, e)}>
+          <ArrowLeft size={18} />
+        </button>
+      )}
+      <h2 id="modalTitle" tabIndex={-1}>
         {editing
           ? type === "bookmark"
             ? "编辑书签"
@@ -555,7 +594,7 @@ export default function Navigation({ initial }: { initial: Board }) {
                 ? "置顶排序"
                 : "书签排序"
               : "分类排序"
-            : titles[type]}
+            : titles[panel ?? type]}
       </h2>
       <button
         className="icon"
@@ -845,6 +884,10 @@ export default function Navigation({ initial }: { initial: Board }) {
         <>
           <ThemePage
             theme={theme}
+            scriptsEnabled={themes.script.running}
+            diagnostics={themes.script.diagnostics}
+            settings={themes.settings.values}
+            reportScript={themes.script.report}
             startupKey={themes.startupKey}
             site={site}
             frame={frame}
@@ -882,7 +925,7 @@ export default function Navigation({ initial }: { initial: Board }) {
           {themes.preview ? (
             <PreviewBar issue={themes.issue} layout={theme.layouts.preview} fields={{
               name: (
-                <strong className="truncate">{theme.name}</strong>
+                <strong className="truncate">{theme.name}{theme.script && !themes.script.running ? " · 脚本已停用" : ""}</strong>
               ),
               cancel: (
                 <button disabled={themes.busy} onClick={themes.cancel}>取消预览</button>
@@ -903,9 +946,9 @@ export default function Navigation({ initial }: { initial: Board }) {
               <Settings2 size={18} />
             </button>
           ) : null}
-          {!modal && error && (
+          {!modal && (error || themes.scriptWarning) && (
             <div className="toast" role="alert">
-              {arrange(theme.layouts.error, { message: <span>{error}</span> })}
+              {arrange(theme.layouts.error, { message: <span>{error || themes.scriptWarning}</span> })}
             </div>
           )}
         </>
@@ -1110,26 +1153,39 @@ export default function Navigation({ initial }: { initial: Board }) {
       {!inFrame && controls()}
       <dialog
         ref={dialog}
+        closedby="closerequest"
         data-modal={type}
         data-protected={deleting || type === "login" || type === "unlock" || type === "logout" || undefined}
         aria-labelledby="modalTitle"
         onCancel={(e) => {
           e.preventDefault();
-          dismiss();
+          if (inLibrary) switchSettings(false);
+          else dismiss();
         }}
+        onPointerDown={(e) => {
+          backdropDown.current = onBackdrop(e);
+          if (backdropDown.current) e.preventDefault();
+        }}
+        onPointerCancel={() => { backdropDown.current = false; }}
         onClick={(e) => {
-          if (e.target === dialog.current) dismiss();
+          if (backdropDown.current && onBackdrop(e)) dismiss();
+          backdropDown.current = false;
         }}
       >
         {type && (
-          <form onSubmit={submit} key={type}>
-            {type === "settings" ? (
+          <form onSubmit={submit} key={type} className={inLibrary ? "themePanel" : undefined}>
+            {inLibrary ? (
+              <>
+                {header}
+                <ThemeLibrary admin={admin} themes={themes} close={() => open(null)} />
+              </>
+            ) : type === "settings" ? (
               arrange(layout, {
                 header,
                 site: (
                   <>
                     {admin && (
-                      <button type="button" className="siteEntry" onClick={() => open({ type: "site" })}>
+                      <button type="button" className="settingsEntry siteEntry" onClick={() => open({ type: "site" })}>
                         <img src={site.logo} width="32" height="32" alt="" />
                         <span>
                           站点设置<small className="truncate">{site.name}</small>
@@ -1140,70 +1196,29 @@ export default function Navigation({ initial }: { initial: Board }) {
                   </>
                 ),
                 themes: (
-                  <>
-                    <div className="themeHeading">
-                      主题模板
-                      <a download href={themes.pixel}>
-                        下载像素主题示例
-                      </a>
-                    </div>
-                    <div className="themeChoices">
-                      <button
-                        type="button"
-                        disabled={themes.busy}
-                        aria-pressed={!theme}
-                        onClick={() => themes.apply(true)}
-                      >
-                        <span className="linearSample" />
-                        Linear
-                      </button>
-                      <button
-                        type="button"
-                        disabled={themes.busy}
-                        aria-pressed={theme?.name === "像素背包"}
-                        onClick={() => themes.inspect("pixel", () => open(null))}
-                      >
-                        <span className="pixelSample" />
-                        像素背包
-                      </button>
-                    </div>
-                  </>
+                  <button
+                    ref={settingsLink}
+                    type="button"
+                    className="settingsEntry themeEntry"
+                    aria-label="主题库"
+                    aria-describedby="currentTheme"
+                    onClick={e => switchSettings(true, e)}
+                  >
+                    <Palette size={34} />
+                    <span>
+                      主题库
+                      <small id="currentTheme" className="truncate">
+                        {themes.preview ? "预览中" : "当前主题"} · <bdi>{theme?.name ?? "Linear"}</bdi>
+                      </small>
+                    </span>
+                    <ChevronRight size={16} />
+                  </button>
                 ),
-                files: (
-                  <>
-                    <div className="themeFiles">
-                      {themes.saved && (
-                        <button
-                          type="button"
-                          className="truncate"
-                          disabled={themes.busy}
-                          onClick={() => themes.inspect("saved", () => open(null))}
-                        >
-                          {themes.saved}
-                        </button>
-                      )}
-                      <label>
-                        {themes.busy ? "正在读取…" : "导入主题 ZIP"}
-                        <input
-                          aria-label="导入主题 ZIP"
-                          type="file"
-                          accept=".zip"
-                          disabled={themes.busy}
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = "";
-                            if (file) void themes.inspect(file, () => open(null));
-                          }}
-                        />
-                      </label>
-                    </div>
-                    {themes.issue && <p role="alert">{themes.issue}</p>}
-                  </>
-                ),
+                files: themes.issue && <p role="alert">{themes.issue}</p>,
                 display: (
                   <>
                     {theme ? (
-                      <p>当前主题「{theme.name}」自行控制页面布局。切换到 Linear 可恢复系统布局。</p>
+                      <p>布局由主题控制，切回 Linear 可调整。</p>
                     ) : (
                       <>
                         <label>页面布局</label>

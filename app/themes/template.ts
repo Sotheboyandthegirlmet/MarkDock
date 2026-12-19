@@ -4,6 +4,9 @@ import { parseTokens, type ThemeTokens } from "./tokens.ts";
 import { layoutNames, layoutPath, parseLayout, type Layout, type LayoutName } from "./layouts.ts";
 import { compileSystem } from "./system.ts";
 import { parseStartup, type Startup } from "./startupConfig.ts";
+import { validName, type Permission } from "./sandbox/protocol.ts";
+import { validSize, withinBudget, type CanvasDeclaration } from "./sandbox/canvasProtocol.ts";
+import type { readScript } from "./sandbox/script.ts";
 
 const tags = new Set(
   "div main header footer section nav aside h1 h2 h3 p span strong em small b i ul li br hr".split(" "),
@@ -24,7 +27,7 @@ const conditions = new Set((
   "sort-default sort-name sort-latest has-pins has-bookmarks has-categories first last"
 ).split(" "));
 const commands = new Set("open copy pin move-first sort-bookmarks star edit delete toggle-category add-bookmark sort-categories".split(" "));
-const controls = "ls-action,ls-command,ls-open,ls-more,ls-grip,ls-filter,ls-jump,ls-toggle,ls-clear";
+const controls = "ls-action,ls-command,ls-open,ls-more,ls-grip,ls-filter,ls-jump,ls-toggle,ls-clear,ls-button";
 const required = {
   search: ["ls-input"],
   category: ["ls-toggle", "ls-more"],
@@ -41,10 +44,15 @@ export function componentPath(name: ComponentName) {
 }
 type Sources = Record<string, string>;
 
+export type ThemeVersion = 1 | 2 | 3;
+export function isThemeVersion(value: unknown): value is ThemeVersion {
+  return value === 1 || value === 2 || value === 3;
+}
+
 export type CompiledTheme = {
   sources: Sources;
   assets: Assets;
-  apiVersion: 1 | 2;
+  apiVersion: ThemeVersion;
   name: string;
   pixelChrome: boolean;
   background?: string;
@@ -56,9 +64,11 @@ export type CompiledTheme = {
 };
 
 type Context = {
-  apiVersion: 1 | 2;
+  apiVersion: ThemeVersion;
   classes: Set<string>;
   ids: Set<string>;
+  targets: Set<string>;
+  canvases: CanvasDeclaration[];
   assets: Assets;
   props: Map<Element, NativeProps>;
 };
@@ -75,16 +85,53 @@ function fragment(html: string, context: Context, component?: ComponentName) {
     const tag = el.localName;
     if (component === "category" || component === "bookmark" || component === "states/empty-group")
       requireValid(!el.hasAttribute("id") && !["audio", "video"].includes(tag), "循环模板不允许 id 或播放器");
-    const allowed = component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion === 2 && pageSlots.has(tag));
-    if (context.apiVersion === 2 && !allowed) {
+    const button = context.apiVersion === 3 && tag === "ls-button";
+    if (context.apiVersion === 3) requireValid(!el.hasAttribute("data-theme-canvas"), "画布标记由 ls-canvas 生成");
+    const canvas = context.apiVersion === 3 && !component && tag === "ls-canvas";
+    if (canvas) {
+      const name = el.getAttribute("name");
+      const layer = el.getAttribute("layer") ?? "inline";
+      requireValid(layer === "inline" || layer === "background" || layer === "foreground", "不支持的画布图层");
+      requireValid(validName(name) && !context.canvases.some(item => item.name === name), "画布需要唯一的有效名称");
+      requireValid(!el.childNodes.length && !el.closest(controls + ",ls-if,ls-categories,ls-groups,summary"),
+        "ls-canvas 应为空，且只能放在首页的非循环、非条件、非交互区域");
+      const width = el.getAttribute("width"), height = el.getAttribute("height");
+      if (layer !== "inline" && width === null && height === null) {
+        context.canvases.push({ name, layer, auto: true });
+      } else {
+        requireValid(layer === "inline" || (width !== null && height !== null), "全屏画布请同时指定或省略宽高");
+        const size = { width: Number(width ?? 300), height: Number(height ?? 150) };
+        requireValid(/^[1-9]\d{0,3}$/.test(width ?? "300") && /^[1-9]\d{0,3}$/.test(height ?? "150") && validSize(size),
+          "画布宽高应为 1–4096 的整数");
+        context.canvases.push(layer === "inline" ? { name, ...size } : { name, layer, ...size });
+        if (layer === "inline") context.props.set(el, size);
+      }
+      requireValid(withinBudget(context.canvases), "画布最多 4 个，总像素不能超过 4194304");
+    }
+    const allowed = canvas || button || (component ? componentSlots(component, tag) : slots.has(tag) || (context.apiVersion >= 2 && pageSlots.has(tag)));
+    if (context.apiVersion >= 2 && !allowed) {
       context.props.set(el, nativeProps(el, tags.has(tag), context.assets, context.ids));
     } else {
       requireValid((tags.has(tag) || allowed) && !el.closest("svg"), "不支持的标签：" + tag);
       for (const attr of el.attributes)
         requireValid(
-          attr.name === "class" || (attr.name === "name" && ["ls-action", "ls-if", "ls-icon", "ls-command", "ls-menu-items"].includes(tag)),
+          attr.name === "class" || (canvas && ["width", "height", "layer"].includes(attr.name)) ||
+            (attr.name === "name" && (button || canvas || ["ls-action", "ls-if", "ls-icon", "ls-command", "ls-menu-items"].includes(tag))),
           "不支持的属性：" + attr.name,
         );
+    }
+    if (context.apiVersion === 3 && (button || el.hasAttribute("data-theme-id"))) {
+      const id = el.getAttribute(button ? "name" : "data-theme-id");
+      requireValid(validName(id) && !el.closest("ls-groups,ls-categories,ls-menu-items,summary") &&
+        (!component || ["search", "dock", "states/empty", "states/no-results", "states/no-starred", "states/loading"].includes(component)),
+        "脚本控件名称或位置无效，请放在非循环模板中");
+      if (button) {
+        requireValid(el.textContent?.trim() && !el.querySelector("ls-search,ls-dock,ls-category"), "ls-button 需要独立的按钮文字");
+      } else {
+        requireValid(!context.targets.has(id) && tags.has(tag) && !["br", "hr"].includes(tag) && !el.children.length &&
+          !el.closest(controls), "data-theme-id 只能标记唯一的普通文本元素");
+        context.targets.add(id);
+      }
     }
     if (allowed && !["ls-if", "ls-icon", "ls-favicon"].includes(tag))
       requireValid(!el.closest("details,progress,meter,video,audio"), "系统组件不能放在折叠或替代内容中");
@@ -186,14 +233,17 @@ function hasSettings(root: DocumentFragment) {
   return Array.from(root.querySelectorAll('ls-action[name="settings"]')).some((el) => !el.closest("ls-if"));
 }
 
-export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources = {}, assets: Assets = {}) {
+export function parseTemplate(html: string, apiVersion: ThemeVersion, sources: Sources = {}, assets: Assets = {},
+  permissions: Permission[] = []) {
+  requireValid(isThemeVersion(apiVersion), "不支持的 apiVersion");
   const classes = new Set<string>();
-  const context: Context = { apiVersion, classes, assets, ids: new Set(), props: new Map() };
+  const context: Context = { apiVersion, classes, assets, ids: new Set(), targets: new Set(), canvases: [], props: new Map() };
   const root = fragment(html, context);
+  requireValid(!context.canvases.length || permissions.includes("canvas"), "ls-canvas 需要 canvas 脚本权限");
   for (const el of root.querySelectorAll("*")) {
     const tag = el.localName;
     const key = el.getAttribute("name") || "";
-    if (apiVersion === 2) {
+    if (apiVersion >= 2) {
       validateControl(el);
       if (tag === "ls-categories") {
         requireValid(!el.parentElement?.closest("ls-categories,ls-groups,ls-action") &&
@@ -208,11 +258,11 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
     }
     if (tag === "ls-action")
       requireValid(
-        (actions.has(key) || (apiVersion === 2 && extraActions.has(key))) && !el.closest("ls-bookmark,ls-groups"),
+        (actions.has(key) || (apiVersion >= 2 && extraActions.has(key))) && !el.closest("ls-bookmark,ls-groups"),
         "未知操作或操作位置有误：" + key,
       );
     if (tag === "ls-if") {
-      const allowed = apiVersion === 2
+      const allowed = apiVersion >= 2
         ? conditions.has(key) || (key === "active" && el.closest("ls-action"))
         : ["pinned", "starred", "locked", "private", "admin"].includes(key);
       requireValid(allowed, "未知条件：" + key);
@@ -237,12 +287,12 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
   for (const [key, source] of Object.entries(sources)) {
     const layout = layoutNames.find((name) => layoutPath(name) === key);
     if (layout) {
-      requireValid(apiVersion === 2, "系统布局需要 apiVersion 2");
+      requireValid(apiVersion >= 2, "系统布局需要 apiVersion 2");
       layouts[layout] = parseLayout(layout, source);
       continue;
     }
     const name = key as ComponentName;
-    requireValid(apiVersion === 2 && componentNames.includes(name), "不支持的组件：" + key);
+    requireValid(apiVersion >= 2 && componentNames.includes(name), "不支持的组件：" + key);
     try {
       components[name] = parseComponent(name, source, context);
     } catch (error) {
@@ -255,15 +305,19 @@ export function parseTemplate(html: string, apiVersion: 1 | 2, sources: Sources 
   const dock = docks.length > 0;
   requireValid(dock || hasSettings(root), "自定义导航必须提供 settings 操作");
   requireValid(!components.dock || dock, "使用 dock.html 时请保留 ls-dock");
-  return { root, components, layouts, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props };
+  return { root, components, layouts, dock, dockClass: docks[0]?.className ?? "", classes, props: context.props, targets: context.targets, canvases: context.canvases };
 }
 
-export function restoreTheme(compiled: CompiledTheme) {
-  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets);
+export function restoreTheme(compiled: CompiledTheme, entry?: ReturnType<typeof readScript>) {
+  const { classes, ...template } = parseTemplate(compiled.html, compiled.apiVersion, compiled.sources, compiled.assets, entry?.permissions);
   const tokens = parseTokens(compiled.tokens, compiled.apiVersion);
   const systemCSS = compileSystem(compiled.system, compiled.apiVersion, compiled.assets);
   const startup = parseStartup(compiled.startup, compiled.apiVersion, compiled.assets);
-  return { ...compiled, startup, tokens, systemCSS, ...template };
+  // Never accept executable code from the compiled output cache.
+  const script = compiled.apiVersion === 3 ? entry : undefined;
+  return { ...compiled, script: script?.script, permissions: script?.permissions ?? [], storageId: script?.storageId, fps: script?.fps,
+    settings: script?.settings ?? [], modules: script?.modules,
+    startup, tokens, systemCSS, ...template };
 }
 
 export type Theme = ReturnType<typeof restoreTheme>;
