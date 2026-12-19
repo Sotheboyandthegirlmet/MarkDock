@@ -6,7 +6,8 @@ import type { Settings } from "./sandbox/protocol";
 import { loadTheme, packageId, pixelURL, savePackage, type LoadedTheme } from "./cache";
 import { addLocal, addPrivate, itemKey, localSource, readItem, readPrivate, selectLocal,
   type LibraryItem, type Selection } from "./library";
-import { activeKey, backgroundKey, finishThemeStartup, privateKey, saveStartup, startupKey, startupTimeout, storageKey } from "./startup";
+import { activeKey, backgroundKey, clearPrivateStartup, finishThemeStartup, privateKey,
+  saveStartup, startupKey, startupTimeout, storageKey } from "./startup";
 
 const scriptsKey = "markdock.themeScripts";
 
@@ -134,6 +135,7 @@ export function useTheme(admin: boolean) {
     setPreview(null);
     setActive(null);
     setIssue("");
+    if (!admin) clearPrivateStartup();
     const controller = new AbortController();
     const { signal } = controller;
     function timeout() {
@@ -147,6 +149,7 @@ export function useTheme(admin: boolean) {
         if (new URLSearchParams(location.search).has("safe")) {
           resetSelection();
           localStorage.removeItem(privateKey);
+          clearPrivateStartup();
           finishThemeStartup();
           return;
         }
@@ -166,7 +169,7 @@ export function useTheme(admin: boolean) {
         if (!source) throw new Error("未保存主题");
         const result = await loadTheme(localSource(source), signal);
         if (signal.aborted) return;
-        setActive({ key: result.key, theme: result.theme,
+        setActive({ key: source.startsWith("local:") ? source : result.key, theme: result.theme,
           selection: key === "custom" ? "local:" + packageId(result.bytes) : "pixel" });
         if (key === "custom") {
           // Populate a missing record for themes installed before the startup extension.
@@ -178,6 +181,7 @@ export function useTheme(admin: boolean) {
         }
       } catch {
         if (!signal.aborted) {
+          clearPrivateStartup();
           finishThemeStartup();
           setIssue("无法恢复主题，已使用 Linear");
         }
@@ -211,6 +215,7 @@ export function useTheme(admin: boolean) {
   }
   async function apply(linear = false) {
     if (busy) return;
+    let key = preview?.key;
     setBusy(true);
     setIssue("");
     try {
@@ -221,30 +226,34 @@ export function useTheme(admin: boolean) {
         localStorage.setItem(privateKey, preview.item.id);
       } else if (preview) {
         if (preview.item) {
-          selectLocal(preview.item);
-          saveStartup(preview.item.source!, preview.theme.startup, preview.theme.assets);
+          key = selectLocal(preview.item);
+          saveStartup(key, preview.theme.startup, preview.theme.assets);
         } else {
           localStorage.setItem(activeKey, "pixel");
           localStorage.removeItem(startupKey);
         }
         localStorage.removeItem(backgroundKey);
-        if (preview.item && preview.theme.background) {
-          try { localStorage.setItem(backgroundKey, preview.theme.background); } catch { /* Optional. */ }
+        const background = preview.theme.background ?? preview.theme.tokens?.background;
+        if (preview.item && background) {
+          try { localStorage.setItem(backgroundKey, background); } catch { /* Optional. */ }
         }
       }
-      if (admin && (linear || !isPrivate)) localStorage.removeItem(privateKey);
+      if (admin && (linear || !isPrivate)) {
+        localStorage.removeItem(privateKey);
+        clearPrivateStartup();
+      }
     } catch {
       setIssue("浏览器无法保存主题选择，请检查可用空间或存储设置");
       return;
     } finally {
       setBusy(false);
     }
-    setActive(linear || !preview ? null : { key: preview.key, theme: preview.theme, selection: currentKey! });
+    setActive(linear || !preview ? null : { key: key!, theme: preview.theme, selection: currentKey! });
     setPreview(null);
   }
   return {
     theme,
-    startupKey: preview || isPrivate ? undefined : active?.key,
+    startupKey: preview ? undefined : isPrivate ? active?.selection : active?.key,
     currentKey,
     preview: !!preview,
     inspect,

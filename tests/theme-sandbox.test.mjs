@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadEngine, createSession } from "../app/themes/sandbox/engine.ts";
-import { executionMs, isRun, isReply, logLength, maxLogs, scriptBytes, validStorage } from "../app/themes/sandbox/protocol.ts";
+import { eventMs, executionMs, isRun, isReply, logLength, maxLogs, scriptBytes, storageBytes, validStorage } from "../app/themes/sandbox/protocol.ts";
 import { runScript } from "../app/themes/sandbox/runtime.ts";
 import { scriptStorage } from "../app/themes/sandbox/storage.ts";
 
@@ -66,7 +66,7 @@ function mockWorkers(t) {
     constructor() { workers.push(this); }
     postMessage(message) { this.calls.push(message); }
     terminate() { this.terminated++; }
-    reply(data) { this.onmessage({ data }); }
+    reply(data) { return this.onmessage({ data }); }
   };
   t.after(() => {
     if (original) globalThis.Worker = original;
@@ -208,4 +208,92 @@ test("宿主限流并重验权限，销毁时不应用迟到结果", (t) => {
     workers.at(-1).reply({ ...complete(), ...extra });
     assert.equal(results.at(-1).type, "failed");
   }
+});
+
+test("等待上一批呈现时合并高频事件，各画布独立，挂起清除旧时钟和移动", async t => {
+  const [pending, stopped] = [Promise.withResolvers(), Promise.withResolvers()];
+  const workers = mockWorkers(t);
+  const events = [];
+  const config = { ...all, permissions: [...all.permissions, "canvas"],
+    canvases: ["a", "b"].map(name => ({ name, width: 100, height: 100 })) };
+  const { send, stop } = runScript("42", config, (result, event) => {
+    events.push(event?.name ?? "start");
+    if (!event) return pending.promise;
+    if (event.name === "resume") return stopped.promise;
+  });
+  const worker = workers[0];
+  worker.reply({ type: "ready" });
+  const presenting = worker.reply(complete());
+  const move = (index, x) => ({ name: "canvas", value: { type: "pointermove", index, x, y: 4, pointerType: "mouse", buttons: 0 } });
+  for (let i = 0; i < 1000; i++) {
+    send(move(0, i));
+    send(move(1, i));
+    send({ name: "frame", value: i });
+  }
+  assert.equal(worker.calls.length, 1);
+  pending.resolve();
+  await presenting;
+  worker.reply(complete());
+  worker.reply(complete());
+  assert.deepEqual(worker.calls.slice(1), [move(0, 999), move(1, 999), { name: "frame", value: 999 }]);
+  send({ name: "action", value: "keep" });
+  send(move(0, 1));
+  for (const name of ["timer", "frame", "time"]) send({ name, value: 123 });
+  send({ name: "suspend" });
+  send({ name: "resume" });
+  for (let i = 0; i < 3; i++) worker.reply(complete());
+  const finishing = worker.reply(complete());
+  send({ name: "frame", value: 1000 });
+  stop();
+  stopped.resolve();
+  await finishing;
+  assert.deepEqual(events, ["start", "canvas", "canvas", "frame", "action", "suspend", "resume"]);
+  assert.equal(worker.calls.at(-1).name, "resume");
+  assert.equal(worker.terminated, 1);
+});
+
+test("未合并操作的队列有界，卡住的事件和销毁均在期限内结束且只终止一次", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const workers = mockWorkers(t);
+  for (const scenario of ["burst", "event", "dispose"]) {
+    const results = [];
+    const { send, stop } = runScript("42", all, result => results.push(result));
+    const worker = workers.at(-1);
+    worker.reply({ type: "ready" });
+    worker.reply(complete());
+    if (scenario === "dispose") stop();
+    else send({ name: "action", value: "click" });
+    if (scenario === "burst") {
+      for (let i = 0; i < 32; i++) send({ name: "action", value: "click" });
+      assert.equal(worker.terminated, 0);
+      send({ name: "action", value: "overflow" });
+    } else {
+      t.mock.timers.tick(eventMs + 249);
+      assert.equal(worker.terminated, 0);
+      t.mock.timers.tick(1);
+    }
+    worker.reply(complete());
+    stop();
+    assert.equal(worker.terminated, 1);
+    assert.deepEqual(results.slice(1), scenario === "dispose" ? [] : [{ type: "failed", reason: "timeout" }]);
+  }
+});
+
+test("存储按 UTF-8 精确计量，超频写入不覆盖已提交的值，下一秒恢复额度", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const values = new Map();
+  const storage = scriptStorage("sample", false, { getItem: () => null, setItem: (k, v) => values.set(k, v) });
+  const text = "字".repeat(Math.floor((storageBytes - 8) / 3));
+  const exact = JSON.stringify({ a: text + "x".repeat((storageBytes - 8) % 3) });
+  assert.equal(Buffer.byteLength(exact), storageBytes);
+  storage.update(exact);
+  for (let i = 2; i <= 10; i++) storage.update(JSON.stringify({ i }));
+  now = 999;
+  assert.throws(() => storage.update('{"i":11}'), /limit/);
+  assert.equal(values.get("markdock.script.sample"), '{"i":10}');
+  now = 1000;
+  storage.update('{"i":12}');
+  assert.throws(() => storage.update(exact.replace('"}', 'x"}')), /limit/);
+  assert.equal(values.get("markdock.script.sample"), '{"i":12}');
 });

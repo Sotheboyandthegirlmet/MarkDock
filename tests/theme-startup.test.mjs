@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 import { zipSync, strToU8 } from "fflate";
 import { unpack } from "../app/themes/parse.ts";
 import { maxStartupBytes, parseStartup, startupImage } from "../app/themes/startupConfig.ts";
-import { finishThemeStartup, saveStartup, startupKey, startupScript } from "../app/themes/startup.ts";
+import { clearPrivateStartup, finishThemeStartup, savePrivateStartup, saveStartup, startupKey, startupScript } from "../app/themes/startup.ts";
 
 const key = "idb:123:456";
 const poster = "assets/sky.png";
@@ -153,4 +153,61 @@ test("启动缓存写入空间不足时保留配色与动效，损坏数据不�
   boot();
   for (const name of ["image", "size", "position", "card", "duration", "gradient"]) assert.equal(get(name), "");
   assert.equal(root.dataset.themeLoading, "pending");
+});
+
+test("私有封面只在登录且选中同一包时使用，退出和安全模式均不会带出私有图片", t => {
+  const { w, store, root, boot, get } = browser(t);
+  const id = "a".repeat(64);
+  const script = w.document.createElement("script");
+  Object.defineProperty(w.document, "currentScript", { value: script });
+  store.setItem("markdock.privateTheme", id);
+  saveStartup(key, { background: "#ddaaff" }, {}, store);
+  savePrivateStartup("private:" + id, theme(), w.document.body, w);
+  assert.equal(JSON.parse(store.getItem(startupKey)).key, key);
+  const background = () => root.style.getPropertyValue("--theme-background");
+  boot();
+  assert.equal(background(), "#ddaaff");
+  assert.equal(get("image"), "");
+  finishThemeStartup(root);
+  script.dataset.admin = "true";
+  boot();
+  assert.equal(root.dataset.themeCover, "private");
+  assert.equal(background(), config.background);
+  assert.match(get("image"), /^url\("data:image\/png;base64,/);
+  assert.equal(w.__markdockRead, undefined);
+  finishThemeStartup(root);
+  // A fresh tab shares the selected ID and color, but no private image bytes.
+  w.sessionStorage.clear();
+  boot();
+  assert.equal(get("image"), "");
+  assert.equal(background(), config.background);
+  finishThemeStartup(root);
+  savePrivateStartup("private:" + id, theme(), w.document.body, w);
+  store.setItem("markdock.privateTheme", "b".repeat(64));
+  boot();
+  assert.equal(get("image"), "");
+  assert.equal(background(), "");
+  finishThemeStartup(root);
+  store.setItem("markdock.privateTheme", id);
+  w.history.replaceState(null, "", "/?safe=1");
+  boot();
+  assert.equal(root.dataset.themeCover, undefined);
+  clearPrivateStartup(w);
+  assert.equal(w.sessionStorage.getItem(startupKey), null);
+  assert.equal(store.getItem("markdock.privateBackground"), null);
+  assert.equal(JSON.parse(store.getItem(startupKey)).key, key);
+});
+
+test("无 IndexedDB 的本机条目按所选编号恢复封面，不预读数据库", t => {
+  const { w, store, boot, get } = browser(t);
+  const ref = "local:" + "c".repeat(64);
+  const pkg = theme();
+  let reads = 0;
+  w.indexedDB = { open() { reads++; } };
+  store.setItem("markdock.zip", ref);
+  saveStartup(ref, pkg.startup, pkg.assets, store);
+  boot();
+  assert.match(get("image"), /^url\("data:image\/png;base64,/);
+  assert.equal(w.__markdockRead, undefined);
+  assert.equal(reads, 0);
 });

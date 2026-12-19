@@ -1,9 +1,11 @@
 import bundled from "../../themes/pixel/theme.json" with { type: "json" };
 import { maxDuration, maxStartupBytes, sizes, startupColor, startupImage, startupImages, type Startup } from "./startupConfig.ts";
 import type { Assets } from "./assets.ts";
+import type { Theme } from "./template.ts";
 
 export const activeKey = "markdock.activeTheme";
 export const privateKey = "markdock.privateTheme";
+const privateColorKey = "markdock.privateBackground";
 export const backgroundKey = "markdock.themeBackground";
 export const storageKey = "markdock.zip";
 export const themeDB = { name: "markdock.themes", version: 1, store: "packages" };
@@ -19,7 +21,7 @@ const maxBoxes = 48;
 // One bounded record for the applied package. Failure to reserve space must not undo Apply.
 export function saveStartup(key: string, config: Startup | undefined, assets: Assets, store = localStorage) {
   try {
-    if (!config || !key.startsWith("idb:")) return store.removeItem(startupKey);
+    if (!config || !/^(idb|private|local):/.test(key)) return store.removeItem(startupKey);
     const images = startupImages(config, assets);
     const data = JSON.stringify({ key, config, images });
     if (data.length <= maxRecord) {
@@ -34,6 +36,25 @@ export function saveStartup(key: string, config: Startup | undefined, assets: As
   }
 }
 
+// A private poster lives only in the current tab. Never replace the visitor's local poster or cache the ZIP.
+export function clearPrivateStartup(host = window) {
+  try { host.sessionStorage.removeItem(startupKey); } catch { /* Session storage is optional. */ }
+  try { host.localStorage.removeItem(privateColorKey); } catch { /* Local storage is optional. */ }
+}
+
+export function savePrivateStartup(key: string, theme: Theme, page: HTMLElement, host = window) {
+  const background = theme.background ?? pageBackground(page) ?? theme.tokens?.background;
+  // A new tab has no poster. Keep only the selected package ID and a literal fill across tabs.
+  try {
+    if (background && host.localStorage.getItem(privateKey) === key.slice("private:".length))
+      host.localStorage.setItem(privateColorKey, key + background);
+  } catch { /* The in-tab poster may still be available. */ }
+  try {
+    const config = background ? { background, ...theme.startup } : theme.startup;
+    saveStartup(key, config, theme.assets, host.sessionStorage);
+  } catch { /* Disabled session storage must not prevent private themes from loading. */ }
+}
+
 // Runs in <head> before Linear can paint. Leave ZIP decoding and cache validation to loadTheme.
 export const startupScript = `(() => {
   try {
@@ -44,17 +65,19 @@ export const startupScript = `(() => {
     try { dark = JSON.parse(read("markdock"))?.dark === true; } catch {}
     if (dark) root.dataset.startDark = "";
     if (new URLSearchParams(location.search).has("safe")) return;
-    // Hold the initial board until React resolves the session and the selected package.
-    const privateSelection = /^[a-f0-9]{64}$/.test(localStorage.getItem("${privateKey}"));
-    const active = read("${activeKey}") || (privateSelection ? "private" : "");
-    if (active !== "pixel" && active !== "custom" && active !== "private") return;
+    const id = document.currentScript?.dataset.admin === "true" && localStorage.getItem("${privateKey}");
+    const privateSelection = /^[a-f0-9]{64}$/.test(id);
+    const active = privateSelection ? "private" : read("${activeKey}");
+    if (active !== "pixel" && active !== "custom" && !privateSelection) return;
     const pixel = active === "pixel";
-    const key = pixel ? "pixel" : localStorage.getItem("${storageKey}");
-    const validKey = active !== "private" && (pixel || /^idb:([0-9]{1,8}:[0-9]{1,10}|[a-f0-9]{64})$/.test(key));
+    const key = privateSelection ? "private:" + id : pixel ? "pixel" : localStorage.getItem("${storageKey}");
+    const validKey = privateSelection || pixel || /^(idb:([0-9]{1,8}:[0-9]{1,10}|[a-f0-9]{64})|local:[a-f0-9]{64})$/.test(key);
     const set = (name, value) => root.style.setProperty(name, value);
     const hex = value => typeof value === "string" && ${startupColor}.test(value);
     const percent = value => Number.isInteger(value) && value >= 0 && value <= 100;
-    const color = pixel ? undefined : localStorage.getItem("${backgroundKey}");
+    const fill = privateSelection && localStorage.getItem("${privateColorKey}");
+    const color = fill && fill.startsWith(key) ? fill.slice(key.length) :
+      active === "custom" && localStorage.getItem("${backgroundKey}");
     if (hex(color)) set("--theme-background", color);
     else if (dark) set("--theme-background", "#151619");
     root.dataset.themeLoading = "pending";
@@ -72,11 +95,12 @@ export const startupScript = `(() => {
     if (!validKey) return;
     try {
       const cached = JSON.parse(sessionStorage.getItem("${outlineKey}"));
-      if (cached?.key === key && cached.dark === dark && cached.width === innerWidth && cached.height === innerHeight) {
+      if (cached?.key === key && cached.dark === dark) {
         const { boxes, background } = cached;
         if (hex(background)) set("--theme-background", background);
         const layers = [];
-        for (const box of boxes.slice(0, ${maxBoxes})) {
+        const sameSize = cached.width === innerWidth && cached.height === innerHeight;
+        for (const box of sameSize ? boxes.slice(0, ${maxBoxes}) : []) {
           if (!Array.isArray(box) || box.length !== 5 || !box.every(n => Number.isInteger(n) && Math.abs(n) <= 16384)) continue;
           const [x,y,w,h,kind] = box;
           const fill = kind === 1 ? "var(--startup-card)" : "var(--startup-panel)";
@@ -93,7 +117,7 @@ export const startupScript = `(() => {
         config = ${JSON.stringify(bundled.startup).replaceAll("<", "\\u003c")};
         images = JSON.parse(document.currentScript?.dataset.images || "{}");
       } else {
-        const raw = localStorage.getItem("${startupKey}");
+        const raw = (privateSelection ? sessionStorage : localStorage).getItem("${startupKey}");
         const record = raw && raw.length <= ${maxRecord} && JSON.parse(raw);
         if (record?.key === key) ({ config, images } = record);
       }
@@ -137,7 +161,7 @@ export const startupScript = `(() => {
       }
     } catch {}
 
-    if (!window.indexedDB) return;
+    if (privateSelection || key.startsWith("local:") || !window.indexedDB) return;
     const { name, version, store } = ${JSON.stringify(themeDB)};
     window.__markdockRead = { key, entry: new Promise(resolve => {
       const open = indexedDB.open(name, version);
@@ -158,6 +182,14 @@ export const startupScript = `(() => {
   } catch {}
 })();`;
 
+function pageBackground(page: HTMLElement) {
+  for (const element of [page, page.ownerDocument.body, page.ownerDocument.documentElement]) {
+    const color = element.ownerDocument.defaultView?.getComputedStyle(element).backgroundColor ?? "";
+    const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+    if (rgb) return "#" + rgb.slice(1).map(n => Number(n).toString(16).padStart(2, "0")).join("");
+  }
+}
+
 // Only retain geometry and a solid fill in this tab. No markup, text, URLs or screenshots.
 export function saveThemeLayout(page: HTMLElement, key: string, host = window) {
   const { innerWidth, innerHeight } = host;
@@ -172,18 +204,9 @@ export function saveThemeLayout(page: HTMLElement, key: string, host = window) {
       }
     }
   }
-  let background;
-  for (const element of [page, page.ownerDocument.body]) {
-    const color = element.ownerDocument.defaultView?.getComputedStyle(element).backgroundColor ?? "";
-    const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
-    if (rgb) {
-      background = "#" + rgb.slice(1).map(n => Number(n).toString(16).padStart(2, "0")).join("");
-      break;
-    }
-  }
   try {
     host.sessionStorage.setItem(outlineKey, JSON.stringify({
-      key, dark: page.dataset.dark === "true", width: innerWidth, height: innerHeight, boxes, background,
+      key, dark: page.dataset.dark === "true", width: innerWidth, height: innerHeight, boxes, background: pageBackground(page),
     }));
   } catch {
     // A disabled/full session store should only cost the outlines on the next reload.

@@ -21,6 +21,7 @@ export type Menu = {
   cat?: Category;
   kind?: "sort" | "add" | "categories";
   trigger: HTMLElement;
+  fromPointer: boolean;
 };
 
 export function contextMenuProps(open: React.MouseEventHandler) {
@@ -100,7 +101,9 @@ export function ContextMenu({
     position();
     const observer = new ResizeObserver(position);
     observer.observe(el);
-    el.querySelector("button")?.focus({ preventScroll: true });
+    // Keep Escape and arrow keys in the menu without highlighting a pointer user's first item.
+    const target = menu.fromPointer ? el : el.querySelector("button") ?? el;
+    target.focus({ preventScroll: true });
     const dismiss = (e: Event) => {
       if (!el.contains(e.target as Node)) close();
     };
@@ -126,6 +129,7 @@ export function ContextMenu({
       className={themed ? "ls-context-menu" : menu.kind === "categories" ? "context jumpMenu" : "context"}
       data-target={menu.kind ?? (menu.book ? "bookmark" : menu.cat ? "category" : "page")}
       role="menu"
+      tabIndex={-1}
       aria-label={label}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -147,7 +151,8 @@ export function ContextMenu({
         }
         if (buttons.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
           e.preventDefault();
-          buttons[(i + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
+          const next = e.key === "ArrowDown" ? i + 1 : i <= 0 ? buttons.length - 1 : i - 1;
+          buttons[next % buttons.length].focus();
         }
       }}
     >

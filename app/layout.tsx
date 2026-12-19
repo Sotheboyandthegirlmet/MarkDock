@@ -1,4 +1,5 @@
 import "./style.css";
+import { currentAdmin } from "./session";
 import { startupScript } from "./themes/startup";
 import morning from "../themes/pixel/assets/morning.png";
 import afternoon from "../themes/pixel/assets/afternoon.png";
@@ -13,11 +14,11 @@ const images = JSON.stringify({
   "assets/night.png": night.src,
 });
 
-export default function Layout({ children }: { children: React.ReactNode }) {
+export default async function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-CN" suppressHydrationWarning>
       <head>
-        <script data-images={images} dangerouslySetInnerHTML={{ __html: startupScript }} />
+        <script data-admin={await currentAdmin()} data-images={images} dangerouslySetInnerHTML={{ __html: startupScript }} />
       </head>
       <body>{children}</body>
     </html>

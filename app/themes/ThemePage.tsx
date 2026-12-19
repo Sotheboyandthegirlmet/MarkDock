@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import type { Bookmark, Category, Site } from "../model";
 import type { ComponentName, Theme } from "./template";
 import { createThemeClock, mountDynamicTheme } from "./dynamic";
-import { finishThemeStartup, saveThemeLayout } from "./startup";
+import { finishThemeStartup, savePrivateStartup, saveThemeLayout } from "./startup";
 import { SortArea, SortableCard } from "../SortList";
 import { actionProps, commandIcon, dockCommands, type Actions } from "../Dock";
 import { contextMenuProps, type MenuItem } from "../ContextMenu";
@@ -160,32 +160,31 @@ export default function ThemePage(props: Props) {
   useLayoutEffect(() => {
     if (!page.current) return;
     const text = [theme.root, ...Object.values(theme.components)].map((root) => root.textContent).join("\n");
-    const cleanup = mountDynamicTheme(page.current, clock, text, theme.css);
-    // The iframe load event only signals an empty shell. Wait for the portal and its styles.
-    finishThemeStartup(document.documentElement, true);
-    return cleanup;
+    return mountDynamicTheme(page.current, clock, text, theme.css);
   }, [body, clock, theme]);
 
   const { startupKey, dark } = props;
   useEffect(() => {
-    if (!body || !startupKey) return;
+    if (!body || !startupKey || !page.current) return;
+    if (startupKey.startsWith("private:")) return savePrivateStartup(startupKey, theme, page.current);
     let timer: number;
     const record = () => {
+      const node = page.current;
+      if (node && node.dataset.filter === "all" && node.dataset.searching === "false") {
+        saveThemeLayout(node, startupKey);
+      }
+    };
+    const resize = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const node = page.current;
-        if (node && node.dataset.filter === "all" && node.dataset.searching === "false") {
-          saveThemeLayout(node, startupKey);
-        }
-      }, 120);
+      timer = window.setTimeout(record, 120);
     };
     record();
-    window.addEventListener("resize", record);
+    window.addEventListener("resize", resize);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("resize", record);
+      window.removeEventListener("resize", resize);
     };
-  }, [body, startupKey, dark]);
+  }, [body, startupKey, dark, theme]);
 
   const { actions, bookmarks, categories, pending } = props;
   const commands = dockCommands(actions, actions.layout);
@@ -197,7 +196,16 @@ export default function ThemePage(props: Props) {
   const [status, setStatus] = useState<{ view: ScriptView; active: boolean }>();
   const ready = status?.view === view && status.active;
   const hasLayers = scriptsEnabled && !!theme.script && theme.canvases.some(c => c.layer);
-  const hasBackground = ready && theme.canvases.some(c => c.layer === "background");
+  const background = hasLayers && theme.canvases.some(c => c.layer === "background");
+  const hasBackground = ready && background;
+  useLayoutEffect(() => {
+    // The iframe loads an empty shell. A native background also needs its first Worker batch.
+    if (!page.current || document.documentElement.dataset.themeLoading !== "pending") return;
+    if (!background || status?.view === view) return finishThemeStartup(document.documentElement, true);
+    // Keep the static board usable even if the browser is slow to start a Worker.
+    const fallback = window.setTimeout(() => finishThemeStartup(document.documentElement, true), 750);
+    return () => window.clearTimeout(fallback);
+  }, [body, background, status, view]);
   const snapshot = {
     settings: props.settings,
     preview: props.preview,

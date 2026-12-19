@@ -346,6 +346,7 @@ export default function Navigation({ initial }: { initial: Board }) {
     if (e.type === "contextmenu" && menu?.trigger === anchor && menu.x === e.clientX && menu.y === e.clientY) return;
     setMenu({
       trigger: anchor,
+      fromPointer: e.type === "click" ? e.detail > 0 : !!pointer,
       x: pointer ? e.clientX : r.left,
       y: pointer ? e.clientY : r.bottom + 4,
       ...options,
@@ -363,6 +364,7 @@ export default function Navigation({ initial }: { initial: Board }) {
   const search = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const settingsLink = useRef<HTMLButtonElement>(null);
+  const focusSettingsLink = useRef(false);
   const backdropDown = useRef(false);
   const { book, cat, type, panel } = modal || {};
   const inLibrary = type === "settings" && panel === "themes";
@@ -403,11 +405,14 @@ export default function Navigation({ initial }: { initial: Board }) {
       node.close();
       node.inert = false;
       node.style.removeProperty("--dismiss-duration");
-    } else if (!node.open) {
-      node.showModal();
-    } else if (modal.type === "settings") {
+    } else {
+      if (!node.open) node.showModal();
       node.scrollTop = 0;
-      settingsLink.current?.focus();
+      // Native showModal otherwise chooses the first button, even when a theme reorders the form.
+      const target = focusSettingsLink.current && modal.type === "settings" ? settingsLink.current :
+        node.querySelector<HTMLElement>(type === "login" || type === "unlock" ? 'input[type="password"]' : "#modalTitle");
+      focusSettingsLink.current = false;
+      target?.focus({ preventScroll: true });
     }
   }, [modal]);
   function customize(change: Partial<typeof prefs>) {
@@ -567,15 +572,18 @@ export default function Navigation({ initial }: { initial: Board }) {
   const deleting = type === "deleteBookmark" || type === "deleteCategory";
   const inFrame = !!theme && theme.apiVersion >= 2;
   const layout = type ? theme?.layouts[type] : undefined;
-  const backToSettings = () => open({ type: "settings" });
+  function switchSettings(library: boolean, event?: React.MouseEvent) {
+    focusSettingsLink.current = !event?.detail;
+    open({ type: "settings", panel: library ? "themes" : undefined });
+  }
   const header = type && (
     <div className="dialogTitle">
       {inLibrary && (
-        <button ref={settingsLink} type="button" className="icon" aria-label="返回外观设置" onClick={backToSettings}>
+        <button ref={settingsLink} type="button" className="icon" aria-label="返回外观设置" onClick={e => switchSettings(false, e)}>
           <ArrowLeft size={18} />
         </button>
       )}
-      <h2 id="modalTitle">
+      <h2 id="modalTitle" tabIndex={-1}>
         {editing
           ? type === "bookmark"
             ? "编辑书签"
@@ -1151,7 +1159,7 @@ export default function Navigation({ initial }: { initial: Board }) {
         aria-labelledby="modalTitle"
         onCancel={(e) => {
           e.preventDefault();
-          if (inLibrary) backToSettings();
+          if (inLibrary) switchSettings(false);
           else dismiss();
         }}
         onPointerDown={(e) => {
@@ -1194,7 +1202,7 @@ export default function Navigation({ initial }: { initial: Board }) {
                     className="settingsEntry themeEntry"
                     aria-label="主题库"
                     aria-describedby="currentTheme"
-                    onClick={() => open({ type: "settings", panel: "themes" })}
+                    onClick={e => switchSettings(true, e)}
                   >
                     <Palette size={34} />
                     <span>

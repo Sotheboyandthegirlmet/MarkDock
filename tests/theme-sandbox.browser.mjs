@@ -14,9 +14,20 @@ import { strToU8, unzipSync, zipSync } from "fflate";
 
 const testPassword = process.env.MARKDOCK_TEST_PASSWORD || randomUUID();
 
+// Copy the Docker runtime inputs once. Each test still gets its own server and SQLite directory.
+let root;
+test.before(() => {
+  if (process.env.MARKDOCK_TEST_PORT) return;
+  root = mkdtempSync(resolve(".next", "sandbox-test-"));
+  cpSync(".next/standalone", root, { recursive: true });
+  cpSync(".next/static", resolve(root, ".next/static"), { recursive: true });
+  cpSync("public", resolve(root, "public"), { recursive: true });
+});
+test.after(() => {
+  if (root) rmSync(root, { recursive: true, maxRetries: 3 });
+});
+
 async function startStandalone(t) {
-  // Same three inputs as the Docker runtime stage, with a fresh SQLite directory.
-  const root = mkdtempSync(resolve(".next", "sandbox-test-"));
   let server;
   t.after(async () => {
     if (server && server.exitCode === null && !server.signalCode) {
@@ -24,20 +35,26 @@ async function startStandalone(t) {
       server.kill();
       await exited;
     }
-    rmSync(root, { recursive: true, maxRetries: 3 });
   });
-  cpSync(".next/standalone", root, { recursive: true });
-  cpSync(".next/static", resolve(root, ".next/static"), { recursive: true });
-  cpSync("public", resolve(root, "public"), { recursive: true });
   const host = "127.0.0.1";
-  const socket = createServer().listen(0, host);
-  await once(socket, "listening");
-  const port = socket.address().port;
-  socket.close();
-  await once(socket, "close");
+  // On Windows ephemeral ports can fall in browser-blocked ranges (e.g. 6665–6669).
+  let port;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    port = 31000 + Math.floor(Math.random() * 10000);
+    const socket = createServer().listen(port, host);
+    try {
+      await once(socket, "listening");
+    } catch (error) {
+      if (error.code === "EADDRINUSE" && attempt < 9) continue;
+      throw error;
+    }
+    socket.close();
+    await once(socket, "close");
+    break;
+  }
   server = spawn(process.execPath, ["server.js"], {
     cwd: root, windowsHide: true, stdio: "inherit",
-    env: { ...process.env, HOSTNAME: host, PORT: String(port), DATA_DIR: resolve(root, "test-data"),
+    env: { ...process.env, HOSTNAME: host, PORT: String(port), DATA_DIR: mkdtempSync(resolve(root, "test-data-")),
       ADMIN_PASSWORD: testPassword, SEED_DEMO: "true" },
   });
   return port;
@@ -55,12 +72,12 @@ async function testOrigin(t) {
   throw new Error("测试服务启动失败");
 }
 
-function theme(source, permissions = [], markup = "") {
+function theme(source, permissions = [], markup = "", fps) {
   const files = unzipSync(readFileSync("public/themes/pixel.zip"));
   const meta = JSON.parse(new TextDecoder().decode(files["theme.json"]));
   meta.apiVersion = 3;
   meta.name = "沙盒测试";
-  meta.script = { entry: "theme.js", permissions };
+  meta.script = { entry: "theme.js", permissions, fps };
   if (markup) files["index.html"] = strToU8(markup + new TextDecoder().decode(files["index.html"]));
   files["theme.json"] = strToU8(JSON.stringify(meta));
   files["theme.js"] = strToU8(source);
@@ -73,6 +90,102 @@ async function openLibrary(page, scope = page) {
   await scope.locator(settings).click();
   await themeEntry(page).click();
 }
+
+// Inspect the server-rendered page before hydration can replace the startup cover.
+async function firstPaint(page) {
+  const scripts = "**/_next/static/**/*.js";
+  const gate = Promise.withResolvers();
+  await page.route(scripts, async route => {
+    await gate.promise;
+    await route.continue();
+  });
+  try {
+    await page.reload({ waitUntil: "commit" });
+    await page.locator(".app").waitFor({ state: "attached" });
+    return await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const root = document.documentElement;
+      const cover = getComputedStyle(root, "::before");
+      return {
+        theme: root.dataset.themeCover,
+        color: cover.backgroundColor,
+        image: cover.backgroundImage.includes("url("),
+        opacity: cover.opacity,
+        board: getComputedStyle(document.querySelector(".app")).display,
+      };
+    });
+  } finally {
+    gate.resolve();
+    await page.waitForLoadState();
+    await page.unroute(scripts);
+  }
+}
+
+test("刷新前的第一帧跟随内置和本机主题，Linear 不闪现", async t => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(origin);
+  const frame = page.frameLocator("iframe.themeFrame");
+  for (const type of ["pixel", "custom"]) {
+    await openLibrary(page, type === "pixel" ? page : frame);
+    if (type === "pixel") await page.getByRole("button", { name: "像素背包", exact: true }).click();
+    else await page.getByLabel("导入主题 ZIP").setInputFiles("public/themes/pixel.zip");
+    await page.locator(".previewBar .primary").click();
+    await page.locator(".previewBar").waitFor({ state: "detached" });
+    assert.deepEqual(await firstPaint(page), {
+      theme: type, color: "rgb(27, 29, 67)", image: true, opacity: "1", board: "none",
+    });
+    await frame.locator(settings).waitFor();
+  }
+});
+
+test("鼠标打开弹窗和菜单不选中按钮，键盘仍能定位操作", async t => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  page.setDefaultTimeout(8000);
+  await page.goto(origin);
+  const frame = page.frameLocator("iframe.themeFrame");
+  for (const scope of [page, frame]) {
+    await scope.locator(settings).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("button:focus").count(), 0);
+    assert.equal(await dialog.locator("#modalTitle:focus").evaluate(el => getComputedStyle(el).outlineStyle), "none");
+    await themeEntry(page).click();
+    assert.equal(await dialog.locator("button:focus").count(), 0);
+    await page.getByRole("button", { name: "返回外观设置" }).click();
+    assert.equal(await dialog.locator("button:focus").count(), 0);
+    await page.keyboard.press("Tab");
+    assert.notEqual(await dialog.locator("button:focus-visible").evaluate(el => getComputedStyle(el).outlineStyle), "none");
+    await page.keyboard.press("Escape");
+    await scope.locator('[data-action="login"]').click();
+    assert.ok(await page.getByLabel("管理员密码").evaluate(input => input === document.activeElement));
+    await page.keyboard.press("Escape");
+    const sort = scope.locator('[data-action="sort"]');
+    await sort.click();
+    const items = scope.getByRole("menuitem");
+    await items.first().waitFor();
+    assert.equal(await scope.locator('[role="menuitem"]:focus').count(), 0);
+    await page.keyboard.press("ArrowUp");
+    assert.ok(await items.last().evaluate(el => el.matches(":focus-visible")));
+    await page.keyboard.press("Escape");
+    await sort.press("Enter");
+    await items.first().waitFor();
+    assert.ok(await items.first().evaluate(el => el.matches(":focus-visible")));
+    await page.keyboard.press("Escape");
+    if (scope === page) {
+      await openLibrary(page);
+      await page.getByRole("button", { name: "像素背包", exact: true }).click();
+      await page.locator(".previewBar .primary").click();
+      await page.locator(".previewBar").waitFor({ state: "detached" });
+    }
+  }
+});
 
 test("外观设置只显示当前主题入口，主题库支持返回、键盘和窄屏滚动", async t => {
   const origin = await testOrigin(t);
@@ -185,12 +298,17 @@ test("私有主题库跨设备复用，本机独立选择，访客保留本机�
   assert.equal(await laptop.locator(".themeLibrary").evaluate(el => el.scrollWidth <= el.clientWidth), true);
   await select(laptop, importedName).click();
   await apply(laptop);
-  for (const page of [desktop, laptop]) await page.reload();
+  assert.deepEqual(await firstPaint(desktop), {
+    theme: "private", color: "rgb(27, 29, 67)", image: true, opacity: "1", board: "none",
+  });
+  await laptop.reload();
   await frame(desktop).locator('[data-theme-demo="private"]').waitFor();
   await laptop.locator('iframe.themeFrame[title="' + importedName + '"]').waitFor();
   await frame(desktop).locator('[data-action="login"]').click();
   await desktop.locator("dialog .primary").click();
   await desktop.locator("iframe.themeFrame").waitFor({ state: "detached" });
+  assert.equal(await desktop.evaluate(() => sessionStorage.getItem("markdock.themeStartup")), null);
+  assert.equal((await firstPaint(desktop)).theme, undefined);
   await openLibrary(desktop);
   assert.equal(await select(desktop, "沙盒测试").count(), 0);
   assert.equal(await desktop.getByText(/私有主题库/).count(), 0);
@@ -688,8 +806,18 @@ test("原生背景、局部 PNG 和前景混排，缩放保留会话，停用、
   await page.getByText("应用主题", { exact: true }).click();
   await page.locator(".previewBar").waitFor({ state: "detached" });
   assert.equal(workers.length, 2);
+  await page.addInitScript(() => {
+    const observe = new MutationObserver(records => {
+      if (!records.some(record => record.oldValue === "pending")) return;
+      const doc = document.querySelector("iframe.themeFrame")?.contentDocument;
+      window.revealedCanvas = !!doc?.querySelector(".ls-page[data-canvas-background]");
+      observe.disconnect();
+    });
+    observe.observe(document, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ["data-theme-loading"] });
+  });
   await page.reload();
   await ready("1000x1500");
+  assert.equal(await page.evaluate(() => window.revealedCanvas), true);
   await checkPixels();
   await page.locator(".themeExit").click();
   await themeEntry(page).click();
@@ -714,6 +842,92 @@ test("原生背景、局部 PNG 和前景混排，缩放保留会话，停用、
   assert.equal(await layers.count(), 0);
   await frame.locator("input").fill("GitHub");
   await frame.locator(".ls-open").first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("持续绘图遵守帧率偏好，超额回退和多次重启均释放 Worker、图层和计时器", async t => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const file = theme(`
+    const { state, canvas, on, storage } = MarkDock;
+    const sky = canvas.get("sky"), ctx = sky.getContext("2d");
+    let seq = 0, ticks = 0;
+    setInterval(() => state.set("ticks", ++ticks), 50);
+    function draw(now) {
+      ctx.clearRect(0, 0, sky.width, sky.height);
+      ctx.fillStyle = "#aaccee";
+      for (let i = 0; i < 64; i++) ctx.fillRect((now / 30 + 71 * i) % sky.width, i * 20, 2, 2);
+      state.set("frame", ++seq + "," + now);
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+    on("action:limit", () => {
+      storage.set("discard", true);
+      for (let i = 0; i < 33; i++) setTimeout(() => {}, 1000);
+    });
+  `, ["events", "canvas", "storage"], `
+    <ls-canvas name="sky" layer="foreground"></ls-canvas>
+    <div style="padding:48px"><ls-button name="limit">超过计时器额度</ls-button></div>
+  `, 60);
+  const frame = page.frameLocator("iframe.themeFrame");
+  const root = frame.locator(".ls-page");
+  const layers = page.locator(".themeLayers canvas");
+  const ready = () => frame.locator("[data-theme-frame][data-theme-ticks]").waitFor();
+  await page.goto(origin);
+  await openLibrary(page);
+  await page.getByLabel("导入主题 ZIP").setInputFiles(file);
+  await ready();
+  await page.locator(".previewBar .primary").click();
+  await page.locator(".previewBar").waitFor({ state: "detached" });
+  for (const fps of [60, 30]) {
+    await page.emulateMedia({ reducedMotion: fps === 60 ? "no-preference" : "reduce" });
+    const read = () => root.evaluate(node => {
+      const [count, time] = node.dataset.themeFrame.split(",").map(Number);
+      return { count, time, ticks: Number(node.dataset.themeTicks) };
+    });
+    const before = await read();
+    // Timers inside the script-free iframe are intentionally unavailable.
+    await delay(1500);
+    const after = await read();
+    const sample = { count: after.count - before.count, duration: after.time - before.time, ticks: after.ticks - before.ticks };
+    assert.ok(sample.count >= 3 && sample.ticks > 0, JSON.stringify(sample));
+    // Allow one in-flight frame at the preference change and the scheduler's 0.5 ms tolerance.
+    assert.ok(sample.count <= sample.duration / (1000 / fps - 0.5) + 1, JSON.stringify(sample));
+    t.diagnostic(browser.version() + "，2560×1440，目标 " + fps + " FPS，实际完成 " +
+      (sample.count * 1000 / sample.duration).toFixed(1) + " FPS");
+  }
+  await frame.locator("input[type=search]").fill("GitHub");
+  await frame.locator(".ls-open").first().waitFor();
+  assert.equal(page.workers().length, 1);
+  await Promise.all([
+    page.workers()[0].waitForEvent("close", { timeout: 10000 }),
+    frame.locator('[data-theme-action="limit"]').click(),
+    page.getByRole("alert").filter({ hasText: /资源限制/ }).waitFor(),
+  ]);
+  assert.equal(await layers.count(), 0);
+  assert.equal(await root.getAttribute("data-theme-ticks"), null);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("markdock.script."))), false);
+  await openLibrary(page, frame);
+  await page.getByText("主题开发者工具", { exact: true }).click();
+  await page.getByText(/action:limit/).waitFor();
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole("button", { name: "重启脚本" }).click();
+    await ready();
+    assert.equal(page.workers().length, 1);
+    assert.equal(await layers.count(), 1);
+    await Promise.all([
+      page.workers()[0].waitForEvent("close", { timeout: 10000 }),
+      page.getByRole("button", { name: "停止脚本" }).click(),
+    ]);
+    assert.equal(page.workers().length, 0);
+    assert.equal(await layers.count(), 0);
+    assert.equal(await root.getAttribute("data-theme-frame"), null);
+  }
   assert.deepEqual(errors, []);
 });
 

@@ -19,7 +19,10 @@ export function runScript(source: string, config: Config, onResult: (result: Res
     phase = "stopped";
     clearTimeout(timer);
     queue.length = 0;
-    worker?.terminate();
+    if (worker) {
+      worker.terminate();
+      worker = undefined;
+    }
   }
   function fail(reason: Extract<Result, { type: "failed" }>["reason"]) {
     if (phase === "stopped") return;
@@ -49,13 +52,19 @@ export function runScript(source: string, config: Config, onResult: (result: Res
     if (phase === "stopped" || phase === "disposing" || !isEvent(event, config.permissions)) return;
     // Preserve clicks and lifecycle order. Coalesce bursts of pointer, resize and data updates.
     if (event.name === "suspend") {
-      for (let i = queue.length - 1; i >= 0; i--)
-        if (queue[i].name === "frame" || queue[i].name === "timer") queue.splice(i, 1);
+      // No stale ticks or motion after a slow draw. Actual presses and releases stay ordered.
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const item = queue[i];
+        if (item.name === "frame" || item.name === "timer" || item.name === "time" ||
+            item.name === "pointermove" || (item.name === "canvas" && item.value.type === "pointermove"))
+          queue.splice(i, 1);
+      }
     }
     if (event.name === "canvas" ? event.value.type === "pointermove" :
         event.name !== "action" && event.name !== "suspend" && event.name !== "resume") {
       const index = queue.findIndex(item => item.name === event.name &&
-        (item.name !== "canvas" || item.value.type === "pointermove"));
+        (item.name !== "canvas" || (item.value.type === "pointermove" &&
+          event.name === "canvas" && item.value.index === event.value.index)));
       if (index !== -1) queue.splice(index, 1);
     }
     if (queue.length >= 32) return fail("timeout");

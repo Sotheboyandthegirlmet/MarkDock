@@ -611,6 +611,10 @@ form {
   justify-content: space-between;
   margin-bottom: 4px;
 }
+/* Focus announces the dialog title. Only interactive controls need a focus ring. */
+#modalTitle:focus {
+  outline: none;
+}
 .settingsEntry,
 .logoEditor,
 .logoActions {

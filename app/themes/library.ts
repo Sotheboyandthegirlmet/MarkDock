@@ -55,7 +55,8 @@ export async function listLocal(previous: string | null) {
 
 export function selectLocal(item: LibraryItem) {
   const previous = localStorage.getItem(storageKey);
-  localStorage.setItem(storageKey, localRef(item));
+  const key = localRef(item);
+  localStorage.setItem(storageKey, key);
   try {
     localStorage.setItem(activeKey, "custom");
   } catch (error) {
@@ -64,6 +65,7 @@ export function selectLocal(item: LibraryItem) {
     throw error;
   }
   localStorage.removeItem("linkspace.zip");
+  return key;
 }
 
 export function removeLocal(item: LibraryItem) {

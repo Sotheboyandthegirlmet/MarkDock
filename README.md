@@ -222,7 +222,10 @@ npm test
 
 集成测试使用临时数据库和本地模拟图标服务。主题测试会核对示例包和源码，并检查模板限制。
 
-构建后运行 `npm run test:sandbox` 可额外验证浏览器中的 Worker、画布绘制、脚本降级与缓存恢复。该测试按 Dockerfile 的目录结构启动临时 standalone 服务，限制页面仅请求本站。默认使用已安装的 Chrome，使用 Edge 时设置环境变量 `MARKDOCK_BROWSER=msedge`。CI 会构建临时 Docker 镜像，在容器中运行同一套浏览器测试。
+构建后运行 `npm run test:sandbox`，依次执行 QuickJS 性能测试和浏览器回归。测试按 Dockerfile 的目录结构启动临时 standalone 服务，使用独立的测试数据库。默认使用已安装的 Chrome，使用 Edge 时设置环境变量 `MARKDOCK_BROWSER=msedge`。CI 会构建临时 Docker 镜像，在容器中运行同一套浏览器测试。
+
+- 单独执行 `npm run test:performance` 无需启动站点。预热 30 帧后，连续测量 600 帧，每帧生成 130 条绘图指令。输出的 P50、P95 包含 QuickJS 脚本、序列化和协议校验耗时，不含浏览器绘图。堆采样仅统计虚拟机内存。
+- 浏览器测试会在 React 接管前检查主题封面，验证鼠标和键盘焦点、仅本站请求、脚本超限降级、停止及重启回收。在 2560 × 1440 的画布上分别采样正常和减少动态效果时的脚本帧率。帧率统计按完成的回调计数，受硬件、系统负载和浏览器调度影响。
 
 ## 发布镜像
 

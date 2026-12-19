@@ -48,7 +48,7 @@ export function mountScript(page: HTMLElement, host: HTMLElement | null, theme: 
   let resized = false;
   let lastFrame = -Infinity;
   const reduced = theme.fps === 60 ? window.matchMedia("(prefers-reduced-motion: reduce)") : undefined;
-  let movement: CanvasPointer | undefined;
+  const movements = new Map<number, CanvasPointer>();
   let pointer: { clientX: number; clientY: number } | undefined;
   let watch: string[] = [];
   let timer: number | undefined;
@@ -98,10 +98,8 @@ export function mountScript(page: HTMLElement, host: HTMLElement | null, theme: 
       frame = 0;
       if (resized) runtime?.send({ name: "viewport", value: viewport(), canvasSize: auto ? canvasSize() : undefined });
       resized = false;
-      if (movement) {
-        runtime?.send({ name: "canvas", value: movement });
-        movement = undefined;
-      }
+      for (const value of movements.values()) runtime?.send({ name: "canvas", value });
+      movements.clear();
       if (watch.includes("frame")) {
         const fps = reduced?.matches === false ? 60 : 30;
         if (time - lastFrame >= 1000 / fps - 0.5) {
@@ -173,11 +171,12 @@ export function mountScript(page: HTMLElement, host: HTMLElement | null, theme: 
           x: event.offsetX * spec.width / Math.max(1, element.clientWidth),
           y: event.offsetY * spec.height / Math.max(1, element.clientHeight) };
         if (type === "pointermove") {
-          movement = value;
+          movements.set(index, value);
           schedule();
         } else {
+          const movement = movements.get(index);
           if (movement) runtime?.send({ name: "canvas", value: movement });
-          movement = undefined;
+          movements.delete(index);
           runtime?.send({ name: "canvas", value });
         }
       }, { signal, passive: true });
@@ -246,7 +245,7 @@ export function mountScript(page: HTMLElement, host: HTMLElement | null, theme: 
     cancelAnimationFrame(frame);
     frame = 0;
     pointer = undefined;
-    movement = undefined;
+    movements.clear();
     runtime?.send({ name: document.hidden ? "suspend" : "resume" });
     if (!document.hidden && permissions.includes("events")) {
       resize();
