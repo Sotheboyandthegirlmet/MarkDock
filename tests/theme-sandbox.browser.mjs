@@ -121,6 +121,47 @@ async function firstPaint(page) {
   }
 }
 
+test("远山示例可导入、换景和刷新，窄屏与停用脚本仍能搜索", async t => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(origin);
+  await openLibrary(page);
+  await page.getByLabel("导入主题 ZIP").setInputFiles("public/themes/ridges.zip");
+  const frame = page.frameLocator("iframe.themeFrame");
+  const plate = frame.locator('[data-theme-id="plate"]');
+  const land = frame.locator('[data-theme-canvas="land"]');
+  const next = frame.locator('[data-theme-action="next"]');
+  await plate.filter({ hasText: "01" }).waitFor();
+  await page.locator(".previewBar .primary").click();
+  await next.click();
+  await plate.filter({ hasText: "02" }).waitFor();
+  await page.reload();
+  await plate.filter({ hasText: "02" }).waitFor();
+  await land.evaluate(img => img.decode());
+  await page.setViewportSize({ width: 360, height: 740 });
+  assert.ok(await frame.locator("html").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await openLibrary(page, frame);
+  const before = await land.getAttribute("src");
+  await page.getByLabel("落日颜色").fill("#ffd966");
+  await page.waitForFunction(src => {
+    const img = document.querySelector("iframe.themeFrame").contentDocument.querySelector('[data-theme-canvas="land"]');
+    return img?.complete && img.naturalWidth > 0 && img.getAttribute("src") !== src;
+  }, before);
+  await page.getByLabel("启用主题脚本").uncheck();
+  await land.waitFor({ state: "detached" });
+  assert.equal(await plate.textContent(), "远山");
+  assert.ok(await next.isDisabled());
+  await page.getByRole("button", { name: "关闭", exact: true }).click();
+  const search = frame.getByRole("searchbox");
+  await search.fill("ridges-no-match");
+  await frame.getByText("没有找到相关书签").waitFor();
+  await search.press("Escape");
+  await frame.locator(".ls-open").first().waitFor();
+});
+
 test("刷新前的第一帧跟随内置和本机主题，Linear 不闪现", async t => {
   const origin = await testOrigin(t);
   const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });

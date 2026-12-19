@@ -396,17 +396,54 @@ test("文档示例可以与最小首页组合并通过缓存复验", async () =>
   const docs = readFileSync("docs/THEME.md", "utf8");
   const snippets = (section) => Array.from(docs.split("## " + section)[1].split("\n## ")[0]
     .matchAll(/```html\s+([\s\S]*?)```/g), (match) => match[1]);
-  const [card, sidebar] = snippets("重排首页与状态");
+  const [card, sidebar, search, category] = snippets("重排首页与状态");
   const [form] = snippets("系统布局插槽");
   const [home] = snippets("最小主题");
   const theme = await parseTheme(pack({
     "index.html": strToU8(sidebar + home),
     "components/bookmark.html": strToU8(card),
+    "components/search.html": strToU8(search),
+    "components/category.html": strToU8(category),
     "dialogs/bookmark.html": strToU8(form),
   }));
   const { restoreTheme } = await import("../app/themes/template.ts");
   assert.deepEqual(restoreTheme(theme).layouts, theme.layouts);
   assert.throws(() => restoreTheme({ ...theme, sources: { "dialogs/login.html": "<input>" } }), /login.html/);
+});
+
+test("远山文档可独立组包，内容与源码、发布 ZIP 一致，换景、调色及恢复可用", async t => {
+  const docs = readFileSync("docs/THEME.md", "utf8").replaceAll("\r\n", "\n");
+  const section = docs.split("## 完整脚本主题\n")[1].split("\n## ")[0];
+  const snippets = section.matchAll(/\*\*([\w.]+)\*\*\n\n```\w+\n([\s\S]*?)```/g);
+  const files = Object.fromEntries(Array.from(snippets, ([, path, code]) => [path, strToU8(code)]));
+  const shipped = unzipSync(readFileSync("public/themes/ridges.zip"));
+  assert.deepEqual(Object.keys(files).sort(), readdirSync("themes/ridges").sort());
+  assert.deepEqual(files, { ...shipped });
+  for (const [path, data] of Object.entries(files))
+    assert.deepEqual(Buffer.from(data), readFileSync("themes/ridges/" + path));
+
+  const { loadEngine, createSession } = await import("../app/themes/sandbox/engine.ts");
+  const { settingValues } = await import("../app/themes/sandbox/settings.ts");
+  const { script, permissions, settings, canvases } = await parseTheme(zipSync(files));
+  const engine = await loadEngine();
+  function start(storage) {
+    const vm = createSession(engine, { type: "run", source: script, config: {
+      permissions, canvases, storage, settings: settingValues(settings),
+      viewport: { width: 800, height: 600, scrollY: 0 },
+    } });
+    t.after(() => vm.dispose());
+    return vm.execute;
+  }
+  const run = start("{}");
+  const first = run();
+  assert.equal(first.type, "complete");
+  assert.ok(first.draw.some(([, op, color]) => op === "fillStyle" && color === "#ee8355"));
+  const changed = run({ name: "settings", value: { sun: "#ffda67" } });
+  assert.ok(changed.draw.some(([, op, color]) => op === "fillStyle" && color === "#ffda67"));
+  const next = run({ name: "action", value: "next" });
+  assert.notDeepEqual(next.draw, changed.draw);
+  assert.equal(next.changes.find(change => change.id === "plate").value, "远山　/　02");
+  assert.deepEqual(start(next.storage)().changes, next.changes);
 });
 
 test("主题 API 文档示例可以直接组包、预览和恢复，读写限于同一 ZIP", async () => {

@@ -1,0 +1,29 @@
+<main class="atlas">
+  <header class="mast">
+    <h1>{{ site.name }}</h1>
+    <time>{{ date }}　{{ weekday }}　{{ time }}</time>
+  </header>
+  <section class="print">
+    <ls-canvas class="land" name="land" width="1200" height="240"></ls-canvas>
+    <ls-button class="turn" name="next">换一幅 ↗</ls-button>
+  </section>
+  <div class="bar">
+    <span data-theme-id="plate">远山</span>
+    <span>{{ total.bookmarks }} 枚书签 · {{ total.starred }} 枚星标</span>
+  </div>
+  <ls-search class="find"></ls-search>
+  <ls-groups>
+    <ls-category class="heading">{{ name }}　{{ count }}</ls-category>
+    <div class="shelf">
+      <ls-bookmark class="link">
+        <ls-favicon class="icon"></ls-favicon>
+        <span class="copy">
+          <strong><ls-if name="starred">★ </ls-if>{{ name }}</strong>
+          <ls-if name="locked">需要密码</ls-if>
+          <ls-if name="has-description">{{ description }}</ls-if>
+        </span>
+      </ls-bookmark>
+    </div>
+  </ls-groups>
+  <ls-dock></ls-dock>
+</main>

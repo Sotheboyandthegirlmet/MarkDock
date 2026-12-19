@@ -1,4 +1,4 @@
-/** MarkDock v3 theme.js. Authoring only. Keep this file out of the theme ZIP. */
+/** MarkDock theme.js. Authoring only. Keep this file out of the theme ZIP. */
 export type Scalar = string | number | boolean | null;
 export type Json = Scalar | Json[] | { [key: string]: Json };
 export type Stats = { bookmarks: number; categories: number; pinned: number; starred: number };
@@ -102,6 +102,8 @@ export interface ThemeContext2D<P extends Permission> {
 
 /** Animation needs ui or canvas. Timers need events. */
 declare global {
+  interface Console { log(line: string): void }
+  var console: Console;
   function requestAnimationFrame(callback: (time: number) => unknown): number;
   function cancelAnimationFrame(id: number): void;
   function setTimeout<A extends unknown[]>(fn: (...args: A) => unknown, ms?: number, ...args: A): number;
@@ -115,12 +117,15 @@ interface Player {
   play(id: string): void;
   pause(id: string): void;
   seek(id: string, seconds: number): void;
+  /** Raising the volume also requires a trusted action. */
   setVolume(id: string, volume: number): void;
 }
 
-interface Features {
+type ThemePlayer<P> = "events" extends P ? Player : Omit<Player, "play">;
+
+interface Features<P = never> {
   events: {
-    viewport: Viewport;
+    readonly viewport: Readonly<Viewport>;
     timer: {
       setTimeout<A extends unknown[]>(fn: (...args: A) => unknown, ms?: number, ...args: A): number;
       setInterval<A extends unknown[]>(fn: (...args: A) => unknown, ms?: number, ...args: A): number;
@@ -128,8 +133,8 @@ interface Features {
       clearInterval(id: number): void;
     };
   };
-  media: { audio: Player; video: Player };
-  appearance: { appearance: Appearance };
+  media: { audio: ThemePlayer<P>; video: ThemePlayer<P> };
+  appearance: { readonly appearance: Readonly<Appearance> };
   bookmarks: {
     bookmarks: {
       count(): number;
@@ -150,7 +155,7 @@ interface Features {
     style: { set(key: Variable, value: CSSValue): void };
     ui: {
       /** A button also requires events and emits action:<id>. */
-      create(parent: string, id: string, tag: "span" | "strong" | "small" | "button", text: Scalar): void;
+      create(parent: string, id: string, tag: "span" | "strong" | "small" | ("events" extends P ? "button" : never), text: Scalar): void;
       remove(id: string): void;
       setText(id: string, value: Scalar): void;
       setStyle(id: string, key: Variable, value: CSSValue): void;
@@ -177,7 +182,7 @@ export type MarkDockAPI<P extends Permission = never, S extends Record<string, s
     onChange<K extends keyof S & string>(key: K, callback: (value: S[K]) => unknown): Unsubscribe;
   };
 }) & ("events" extends P ? Features["events"] : {})
-  & ("media" extends P ? Features["media"] : {})
+  & ("media" extends P ? Features<P>["media"] : {})
   & (Extract<P, "canvas" | "ui"> extends never ? {} : {
     animation: {
       requestFrame(callback: (time: number) => unknown): number;
@@ -189,4 +194,4 @@ export type MarkDockAPI<P extends Permission = never, S extends Record<string, s
   & ("bookmarks" extends P ? Features["bookmarks"] : {})
   & ("storage" extends P ? Features["storage"] : {})
   & ("canvas" extends P ? { canvas: { get(name: string): ThemeCanvas<P> | undefined } } : {})
-  & ("ui" extends P ? Features["ui"] : {});
+  & ("ui" extends P ? Features<P>["ui"] : {});
