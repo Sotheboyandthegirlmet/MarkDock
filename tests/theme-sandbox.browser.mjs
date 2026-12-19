@@ -67,6 +67,56 @@ function theme(source, permissions = [], markup = "") {
   return { name: "v3.zip", mimeType: "application/zip", buffer: Buffer.from(zipSync(files)) };
 }
 
+const settings = '[data-action="settings"]';
+const themeEntry = page => page.getByRole("button", { name: "主题库", exact: true });
+async function openLibrary(page, scope = page) {
+  await scope.locator(settings).click();
+  await themeEntry(page).click();
+}
+
+test("外观设置只显示当前主题入口，主题库支持返回、键盘和窄屏滚动", async t => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 360 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8000);
+  await page.goto(origin);
+  const entry = themeEntry(page);
+  const back = page.getByRole("button", { name: "返回外观设置" });
+  const appearance = page.getByRole("dialog", { name: "外观设置" });
+  const library = page.getByRole("dialog", { name: "主题库" });
+  await page.locator(settings).click();
+  await appearance.waitFor();
+  assert.match(await entry.innerText(), /Linear/);
+  assert.equal(await appearance.locator(".themeChoices, .themeLibrary, input[type=file]").count(), 0);
+  await entry.press("Enter");
+  await library.waitFor();
+  assert.ok(await back.evaluate(el => el === document.activeElement));
+  assert.equal(await library.getByRole("button", { name: "Linear" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await library.getByLabel("深色模式").count(), 0);
+  await library.getByLabel("启用主题脚本").scrollIntoViewIfNeeded();
+  assert.ok(await library.evaluate(el => el.scrollWidth <= el.clientWidth && !el.scrollTop));
+  assert.ok(await back.evaluate(el => el.getBoundingClientRect().top >= 0));
+  await page.keyboard.press("Escape");
+  await appearance.waitFor();
+  assert.ok(await entry.evaluate(el => el === document.activeElement));
+  await entry.click();
+  await back.click();
+  await appearance.waitFor();
+  await entry.click();
+  await library.getByRole("button", { name: "像素背包", exact: true }).click();
+  await page.getByText("应用主题", { exact: true }).click();
+  await page.locator(".previewBar").waitFor({ state: "detached" });
+  await page.frameLocator("iframe.themeFrame").locator(settings).click();
+  assert.match(await entry.innerText(), /像素背包/);
+  await entry.click();
+  await library.getByRole("button", { name: "Linear" }).click();
+  await back.click();
+  assert.match(await entry.innerText(), /Linear/);
+  await page.keyboard.press("Escape");
+  await appearance.waitFor({ state: "detached" });
+});
+
 test("私有主题库跨设备复用，本机独立选择，访客保留本机主题，注销隐藏私有主题", async t => {
   if (process.env.MARKDOCK_TEST_PORT && !process.env.MARKDOCK_TEST_PASSWORD) return t.skip("测试容器未配置临时密码");
   const origin = await testOrigin(t);
@@ -81,8 +131,6 @@ test("私有主题库跨设备复用，本机独立选择，访客保留本机�
     await page.goto(origin);
   }
   const frame = page => page.frameLocator("iframe.themeFrame");
-  const settings = '[data-action="settings"]';
-  const open = page => page.locator(settings).click();
   const close = async page => {
     await page.getByRole("button", { name: "关闭", exact: true }).click();
     await page.locator("dialog[open]").waitFor({ state: "detached" });
@@ -103,20 +151,27 @@ test("私有主题库跨设备复用，本机独立选择，访客保留本机�
   const first = theme('MarkDock.state.set("demo", "private")');
   const second = "public/themes/linear.zip";
   const importedName = JSON.parse(new TextDecoder().decode(unzipSync(readFileSync(second))["theme.json"])).name;
-  await open(desktop);
+  await openLibrary(desktop);
   await upload(desktop, second);
   await cancel(desktop);
-  await open(desktop);
+  await openLibrary(desktop);
   await upload(desktop, "public/themes/pixel.zip");
   await cancel(desktop);
   await desktop.reload();
-  await open(desktop);
+  await openLibrary(desktop);
   await select(desktop, importedName).waitFor();
   assert.equal(await desktop.locator(".librarySelect").count(), 2);
   assert.equal(await desktop.getByText(/私有主题库/).count(), 0);
   await close(desktop);
   await login(desktop);
-  await open(desktop);
+  const requests = [];
+  desktop.on("request", req => { if (req.url() === origin + "/api/themes") requests.push(req.method()); });
+  await desktop.locator(settings).click();
+  await themeEntry(desktop).waitFor();
+  assert.deepEqual(requests, []);
+  await themeEntry(desktop).click();
+  await desktop.getByRole("region", { name: "私有主题库" }).locator(".libraryHeading small").waitFor();
+  assert.deepEqual(requests, ["GET"]);
   await desktop.getByLabel("管理主题 " + importedName).click();
   await desktop.getByRole("button", { name: "存入私有库" }).click();
   await desktop.getByText(/已同步/).waitFor();
@@ -124,7 +179,7 @@ test("私有主题库跨设备复用，本机独立选择，访客保留本机�
   await frame(desktop).locator('[data-theme-demo="private"]').waitFor();
   await apply(desktop);
   await login(laptop);
-  await open(laptop);
+  await openLibrary(laptop);
   await select(laptop, "沙盒测试").waitFor();
   assert.equal(await laptop.locator(".librarySelect").count(), 2);
   assert.equal(await laptop.locator(".themeLibrary").evaluate(el => el.scrollWidth <= el.clientWidth), true);
@@ -136,11 +191,11 @@ test("私有主题库跨设备复用，本机独立选择，访客保留本机�
   await frame(desktop).locator('[data-action="login"]').click();
   await desktop.locator("dialog .primary").click();
   await desktop.locator("iframe.themeFrame").waitFor({ state: "detached" });
-  await open(desktop);
+  await openLibrary(desktop);
   assert.equal(await select(desktop, "沙盒测试").count(), 0);
   assert.equal(await desktop.getByText(/私有主题库/).count(), 0);
   await close(desktop);
-  await frame(laptop).locator(settings).click();
+  await openLibrary(laptop, frame(laptop));
   await laptop.getByLabel("管理主题 沙盒测试").click();
   const download = laptop.waitForEvent("download");
   await laptop.getByRole("button", { name: "下载 ZIP" }).click();
@@ -151,7 +206,7 @@ test("私有主题库跨设备复用，本机独立选择，访客保留本机�
   await select(laptop, "沙盒测试").waitFor({ state: "detached" });
   await close(laptop);
   await login(desktop);
-  await open(desktop);
+  await openLibrary(desktop);
   await desktop.getByText(/无法恢复主题/).waitFor();
   assert.equal(await select(desktop, "沙盒测试").count(), 0);
   assert.deepEqual(errors, []);
@@ -177,13 +232,12 @@ test("生产包在仅允许本站请求的 Chromium 内运行 v3，预览、缓�
   const ready = () => page.waitForEvent("console", (message) => message.text() === "[MarkDock theme.js] ready");
   const upload = (source) => page.getByLabel("导入主题 ZIP").setInputFiles(theme(source));
   const frame = page.frameLocator("iframe.themeFrame");
-  const settings = '[data-action="settings"]';
   await page.goto(origin);
-  await page.locator(settings).click();
+  await openLibrary(page);
   await page.getByLabel("导入主题 ZIP").setInputFiles("public/themes/pixel.zip");
   await frame.locator(".ls-open").first().waitFor();
   await page.getByText("取消预览", { exact: true }).click();
-  await page.locator(settings).click();
+  await openLibrary(page);
   assert.equal(workers.length, 0);
   await Promise.all([ready(), upload('if (typeof fetch !== "undefined" || typeof document !== "undefined") throw 1; console.log("ready")')]);
   assert.equal(await page.locator("iframe.themeFrame").getAttribute("sandbox"), "allow-same-origin");
@@ -191,7 +245,7 @@ test("生产包在仅允许本站请求的 Chromium 内运行 v3，预览、缓�
   await page.locator(".previewBar").waitFor({ state: "detached" });
   assert.equal(workers.length, 1);
   await Promise.all([ready(), page.reload()]);
-  await frame.locator(settings).click();
+  await openLibrary(page, frame);
   await upload("while (true) {}");
   await page.locator('.previewBar [role="alert"]').filter({ hasText: /超时/ }).waitFor();
   await frame.locator("input").first().fill("GitHub");
@@ -199,7 +253,7 @@ test("生产包在仅允许本站请求的 Chromium 内运行 v3，预览、缓�
   await Promise.all([ready(), page.getByText("取消预览", { exact: true }).click()]);
   assert.equal(workers.length, 4);
   await page.goto(origin + "/?safe=1");
-  await page.locator(settings).click();
+  await openLibrary(page);
   await page.getByLabel("导入主题 ZIP").waitFor({ state: "attached" });
   await page.evaluate(() => { window.Worker = undefined; });
   await upload('console.log("unreachable")');
@@ -220,7 +274,6 @@ test("主题 API 在真实 Worker 中更新页面，预览隔离，停用、重�
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("worker", (w) => workers.push(w));
   const frame = page.frameLocator("iframe.themeFrame");
-  const settings = '[data-action="settings"]';
   const toggle = page.getByLabel("启用主题脚本");
   const value = frame.locator('[data-theme-id="counter"]');
   const button = frame.locator('[data-theme-action="add"]');
@@ -252,7 +305,7 @@ test("主题 API 在真实 Worker 中更新页面，预览隔离，停用、重�
   const upload = () => page.getByLabel("导入主题 ZIP").setInputFiles(file);
   const count = (n) => frame.locator('.ls-page[data-theme-count="' + n + '"]').waitFor();
   await page.goto(origin);
-  await page.locator(settings).click();
+  await openLibrary(page);
   await upload();
   await count(0);
   await button.click();
@@ -262,7 +315,7 @@ test("主题 API 在真实 Worker 中更新页面，预览隔离，停用、重�
   assert.equal(await value.getAttribute("class"), "active");
   assert.equal(await value.evaluate((el) => el.style.getPropertyValue("--theme-accent")), "#eee");
   await page.getByText("取消预览", { exact: true }).click();
-  await page.locator(settings).click();
+  await openLibrary(page);
   await upload();
   await count(0);
   await button.click();
@@ -279,6 +332,7 @@ test("主题 API 在真实 Worker 中更新页面，预览隔离，停用、重�
   await frame.locator(settings).click();
   await page.getByLabel("深色模式").check();
   await frame.locator('.ls-page[data-theme-dark="true"]').waitFor();
+  await themeEntry(page).click();
   await toggle.uncheck();
   assert.equal(await value.innerText(), "静态");
   assert.ok(await button.isDisabled());
@@ -286,7 +340,7 @@ test("主题 API 在真实 Worker 中更新页面，预览隔离，停用、重�
   await page.reload();
   await value.waitFor();
   assert.equal(workers.length, 3);
-  await frame.locator(settings).click();
+  await openLibrary(page, frame);
   await toggle.check();
   await count(1);
   await page.mouse.click(8, 8);
@@ -351,11 +405,10 @@ test("高级交互在真实 Worker 中加载本地模块、响应设置、隔离
   files["assets/test.wav"] = wav;
   sample.buffer = Buffer.from(zipSync(files));
   const frame = page.frameLocator("iframe.themeFrame");
-  const settings = '[data-action="settings"]';
-  const open = () => frame.locator(settings).click();
+  const open = () => openLibrary(page, frame);
   const close = () => page.getByRole("button", { name: "关闭", exact: true }).click();
   const upload = async () => {
-    await page.locator(settings).click();
+    await openLibrary(page);
     await page.getByLabel("导入主题 ZIP").setInputFiles(sample);
   };
   const saved = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("markdock.settings.")).length);
@@ -431,7 +484,6 @@ test("离屏画布绘制真实像素，按帧暂停恢复，指针按 CSS 比例
     return route.abort();
   });
   const frame = page.frameLocator("iframe.themeFrame");
-  const settings = '[data-action="settings"]';
   const toggle = page.getByLabel("启用主题脚本");
   const sky = frame.locator('[data-theme-canvas="sky"]');
   const lake = frame.locator('[data-theme-canvas="lake"]');
@@ -474,7 +526,7 @@ test("离屏画布绘制真实像素，按帧暂停恢复，指针按 CSS 比例
       <ls-button name="fail">绘图失败</ls-button>
     </div>`);
   await page.goto(origin);
-  await page.locator(settings).click();
+  await openLibrary(page);
   await page.getByLabel("导入主题 ZIP").setInputFiles(file);
   await wait("[data-theme-animated]");
   // Pixel readback from an offscreen surface alone cannot prove the iframe displays it.
@@ -510,7 +562,7 @@ test("离屏画布绘制真实像素，按帧暂停恢复，指针按 CSS 比例
   await page.reload();
   await wait("[data-theme-animated]");
   assert.deepEqual(await pixel(sky, 2, 2), [255, 0, 0, 255]);
-  await frame.locator(settings).click();
+  await openLibrary(page, frame);
   await page.getByText(/画布绘图与动画/).waitFor();
   await toggle.uncheck();
   await sky.waitFor({ state: "detached" });
@@ -609,7 +661,7 @@ test("原生背景、局部 PNG 和前景混排，缩放保留会话，停用、
     }
     assert.deepEqual(await colors(), expected);
   }
-  const open = () => page.locator('[data-action="settings"]').click();
+  const open = () => openLibrary(page);
   await page.goto(origin);
   await open();
   await upload();
@@ -640,12 +692,15 @@ test("原生背景、局部 PNG 和前景混排，缩放保留会话，停用、
   await ready("1000x1500");
   await checkPixels();
   await page.locator(".themeExit").click();
+  await themeEntry(page).click();
   const toggle = page.getByLabel("启用主题脚本");
   await toggle.uncheck();
   await layers.first().waitFor({ state: "detached" });
   await toggle.check();
   await ready("1000x1500");
   assert.equal(await layers.count(), 2);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "外观设置" }).waitFor();
   await page.keyboard.press("Escape");
   await frame.locator(".press").click();
   await frame.locator("[data-theme-pressed]").waitFor();
@@ -669,7 +724,6 @@ test("点击遮罩、关闭、取消和 Escape 都保留弹窗及遮罩的退场
   const page = await browser.newPage({ reducedMotion: "no-preference" });
   page.setDefaultTimeout(5000);
   await page.goto(origin);
-  const settings = '[data-action="settings"]';
   const dialog = page.locator("dialog[open]");
   async function dismiss(click) {
     await dialog.evaluate(async (node) => {
@@ -697,7 +751,7 @@ test("点击遮罩、关闭、取消和 Escape 都保留弹窗及遮罩的退场
   await page.mouse.up();
   assert.ok(await dialog.evaluate(node => !node.inert));
   await dismiss(backdrop);
-  await page.locator(settings).click();
+  await openLibrary(page);
   await page.getByLabel("导入主题 ZIP").setInputFiles("public/themes/pixel.zip");
   await page.getByText("应用主题", { exact: true }).click();
   const frame = page.frameLocator("iframe.themeFrame");

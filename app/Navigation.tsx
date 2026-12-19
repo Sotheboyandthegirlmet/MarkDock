@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
+  ArrowLeft,
   ArrowUpDown,
   BookOpen,
   Bookmark as BookmarkIcon,
@@ -24,6 +25,7 @@ import {
   ArrowUpToLine,
   Monitor,
   Moon,
+  Palette,
   PanelLeft,
   PanelTop,
   Pencil,
@@ -49,7 +51,6 @@ import type { Layout } from "./themes/layouts";
 import ThemePage from "./themes/ThemePage";
 import { resolveTokens } from "./themes/tokens";
 import { ThemeLibrary } from "./themes/ThemeLibrary";
-import { ThemeTools } from "./themes/ThemeTools";
 import { readPreference, useTheme } from "./themes/useTheme";
 import SortList, { SortArea, SortableCard } from "./SortList";
 
@@ -94,6 +95,7 @@ type Modal = {
     | "deleteBookmark"
     | "sort"
     | "copy";
+  panel?: "themes";
   cat?: Category;
   book?: Bookmark;
   edit?: boolean;
@@ -102,6 +104,7 @@ const titles = {
   login: "管理员登录",
   logout: "退出登录",
   settings: "外观设置",
+  themes: "主题库",
   site: "站点设置",
   category: "新建分类",
   bookmark: "添加书签",
@@ -359,8 +362,10 @@ export default function Navigation({ initial }: { initial: Board }) {
   }
   const search = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const settingsLink = useRef<HTMLButtonElement>(null);
   const backdropDown = useRef(false);
-  const { book, cat, type } = modal || {};
+  const { book, cat, type, panel } = modal || {};
+  const inLibrary = type === "settings" && panel === "themes";
   const selected = categories.find((c) => c.id === filter);
   const title = filter === "starred" ? "星标书签" : (selected?.name ?? "全部书签");
   const matches = bookmarks.filter((b) => {
@@ -394,11 +399,15 @@ export default function Navigation({ initial }: { initial: Board }) {
   useLayoutEffect(() => {
     const node = dialog.current!;
     backdropDown.current = false;
-    if (modal) node.showModal();
-    else {
+    if (!modal) {
       node.close();
       node.inert = false;
       node.style.removeProperty("--dismiss-duration");
+    } else if (!node.open) {
+      node.showModal();
+    } else if (modal.type === "settings") {
+      node.scrollTop = 0;
+      settingsLink.current?.focus();
     }
   }, [modal]);
   function customize(change: Partial<typeof prefs>) {
@@ -558,8 +567,14 @@ export default function Navigation({ initial }: { initial: Board }) {
   const deleting = type === "deleteBookmark" || type === "deleteCategory";
   const inFrame = !!theme && theme.apiVersion >= 2;
   const layout = type ? theme?.layouts[type] : undefined;
+  const backToSettings = () => open({ type: "settings" });
   const header = type && (
     <div className="dialogTitle">
+      {inLibrary && (
+        <button ref={settingsLink} type="button" className="icon" aria-label="返回外观设置" onClick={backToSettings}>
+          <ArrowLeft size={18} />
+        </button>
+      )}
       <h2 id="modalTitle">
         {editing
           ? type === "bookmark"
@@ -571,7 +586,7 @@ export default function Navigation({ initial }: { initial: Board }) {
                 ? "置顶排序"
                 : "书签排序"
               : "分类排序"
-            : titles[type]}
+            : titles[panel ?? type]}
       </h2>
       <button
         className="icon"
@@ -1136,7 +1151,8 @@ export default function Navigation({ initial }: { initial: Board }) {
         aria-labelledby="modalTitle"
         onCancel={(e) => {
           e.preventDefault();
-          dismiss();
+          if (inLibrary) backToSettings();
+          else dismiss();
         }}
         onPointerDown={(e) => {
           backdropDown.current = onBackdrop(e);
@@ -1149,14 +1165,19 @@ export default function Navigation({ initial }: { initial: Board }) {
         }}
       >
         {type && (
-          <form onSubmit={submit} key={type}>
-            {type === "settings" ? (
+          <form onSubmit={submit} key={type} className={inLibrary ? "themePanel" : undefined}>
+            {inLibrary ? (
+              <>
+                {header}
+                <ThemeLibrary admin={admin} themes={themes} close={() => open(null)} />
+              </>
+            ) : type === "settings" ? (
               arrange(layout, {
                 header,
                 site: (
                   <>
                     {admin && (
-                      <button type="button" className="siteEntry" onClick={() => open({ type: "site" })}>
+                      <button type="button" className="settingsEntry siteEntry" onClick={() => open({ type: "site" })}>
                         <img src={site.logo} width="32" height="32" alt="" />
                         <span>
                           站点设置<small className="truncate">{site.name}</small>
@@ -1167,77 +1188,29 @@ export default function Navigation({ initial }: { initial: Board }) {
                   </>
                 ),
                 themes: (
-                  <>
-                    <div className="themeHeading">
-                      主题模板
-                      <a download href={themes.pixel}>
-                        下载像素主题示例
-                      </a>
-                    </div>
-                    <div className="themeChoices">
-                      <button
-                        type="button"
-                        disabled={themes.busy}
-                        aria-pressed={!theme}
-                        onClick={() => themes.apply(true)}
-                      >
-                        <span className="linearSample" />
-                        Linear
-                      </button>
-                      <button
-                        type="button"
-                        disabled={themes.busy}
-                        aria-pressed={themes.currentKey === "pixel"}
-                        onClick={() => themes.inspect("pixel", () => open(null))}
-                      >
-                        <span className="pixelSample" />
-                        像素背包
-                      </button>
-                    </div>
-                    <ThemeLibrary admin={admin} themes={themes} close={() => open(null)} />
-                  </>
+                  <button
+                    ref={settingsLink}
+                    type="button"
+                    className="settingsEntry themeEntry"
+                    aria-label="主题库"
+                    aria-describedby="currentTheme"
+                    onClick={() => open({ type: "settings", panel: "themes" })}
+                  >
+                    <Palette size={34} />
+                    <span>
+                      主题库
+                      <small id="currentTheme" className="truncate">
+                        {themes.preview ? "预览中" : "当前主题"} · <bdi>{theme?.name ?? "Linear"}</bdi>
+                      </small>
+                    </span>
+                    <ChevronRight size={16} />
+                  </button>
                 ),
-                files: (
-                  <>
-                    <div className="themeFiles">
-                      <label>
-                        {themes.busy ? "正在读取…" : admin ? "导入 ZIP 到私有库" : "导入主题 ZIP"}
-                        <input
-                          aria-label="导入主题 ZIP"
-                          type="file"
-                          accept=".zip"
-                          disabled={themes.busy}
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = "";
-                            if (file) void themes.inspect(file, () => open(null));
-                          }}
-                        />
-                      </label>
-                    </div>
-                    <label className="toggle">
-                      启用主题脚本
-                      <input
-                        type="checkbox"
-                        checked={themes.script.enabled}
-                        onChange={(e) => themes.script.toggle(e.target.checked)}
-                      />
-                    </label>
-                    {theme?.script && !!theme.permissions.length && (
-                      <small>脚本权限 · {theme.permissions.map((name) => ({
-                        events: "交互与时间", ui: "主题元素与动画", storage: "独立存储", media: "音视频控制",
-                        bookmarks: "书签统计", appearance: "外观", canvas: "画布绘图与动画",
-                      })[name]).join("、")}</small>
-                    )}
-                    {theme?.script && <ThemeTools theme={theme} script={themes.script} settings={themes.settings}
-                      preview={themes.preview} />}
-                    {themes.issue && <p role="alert">{themes.issue}</p>}
-                  </>
-                ),
+                files: themes.issue && <p role="alert">{themes.issue}</p>,
                 display: (
                   <>
                     {theme ? (
-                      <p>当前主题「{theme.name}」自行控制页面布局。切换到 Linear 可恢复系统布局。</p>
+                      <p>布局由主题控制，切回 Linear 可调整。</p>
                     ) : (
                       <>
                         <label>页面布局</label>

@@ -20,7 +20,7 @@ const parts = new Map(Object.entries({
   cancel: "dialog .buttons button:not(.primary,.danger)",
   danger: "dialog .buttons :is(.danger,.red)",
   row: "dialog .sortRow",
-  option: "dialog :is(.themeChoices button,.symbols label,.siteEntry,.themeFiles label,.themeFiles button)",
+  option: "dialog :is(.themeChoices button,.symbols label,.settingsEntry,.themeFiles label,.themeFiles button)",
   toggle: "dialog .toggle",
   icon: "dialog svg",
   footer: "dialog .buttons",

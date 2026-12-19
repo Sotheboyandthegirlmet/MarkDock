@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Check, CloudUpload, Download, Ellipsis, LockKeyhole, Monitor, RefreshCw, Trash2 } from "lucide-react";
+import { Check, CloudUpload, Download, Ellipsis, LockKeyhole, Monitor, RefreshCw, Trash2, Upload } from "lucide-react";
 import { addPrivate, itemKey, listLocal, listPrivate, packageFile, readItem, removeLocal, removePrivate, type LibraryItem } from "./library";
 import { storageKey } from "./startup";
+import { ThemeTools } from "./ThemeTools";
 import { readPreference, type useTheme } from "./useTheme";
 
 type Props = { admin: boolean; themes: ReturnType<typeof useTheme>; close: () => void };
@@ -12,6 +13,7 @@ function size(bytes: number) {
 }
 
 export function ThemeLibrary({ admin, themes, close }: Props) {
+  const { theme } = themes;
   const [local, setLocal] = useState<LibraryItem[]>([]);
   const [remote, setRemote] = useState<LibraryItem[]>();
   const [refresh, setRefresh] = useState(0);
@@ -119,23 +121,71 @@ export function ThemeLibrary({ admin, themes, close }: Props) {
     );
   }
 
-  if (!admin && !local.length && !error) return null;
   return (
-    <section className="themeLibrary" aria-label="已导入主题">
-      {admin && <>
+    <div className="themeLibrary">
+      <section aria-label="内置主题">
+        <div className="themeHeading">
+          内置主题
+          <a download href={themes.pixel}><Download size={14} />下载像素主题示例</a>
+        </div>
+        <div className="themeChoices">
+          <button type="button" disabled={busy} aria-pressed={!theme} onClick={() => themes.apply(true)}>
+            <span className="linearSample" />
+            Linear
+            {!theme && <Check size={16} />}
+          </button>
+          <button type="button" disabled={busy} aria-pressed={themes.currentKey === "pixel"}
+            onClick={() => themes.inspect("pixel", close)}>
+            <span className="pixelSample" />
+            像素背包
+            {themes.currentKey === "pixel" && <Check size={16} />}
+          </button>
+        </div>
+      </section>
+      <div className="themeFiles">
+        <label>
+          <Upload size={16} />
+          {themes.busy ? "正在读取…" : admin ? "导入 ZIP 到私有库" : "导入主题 ZIP"}
+          <input
+            aria-label="导入主题 ZIP"
+            type="file"
+            accept=".zip"
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void themes.inspect(file, close);
+            }}
+          />
+        </label>
+      </div>
+      {themes.issue && <p role="alert">{themes.issue}</p>}
+      {admin && <section aria-label="私有主题库">
         <div className="libraryHeading">
-          <LockKeyhole size={14} />私有主题库 {remote?.length ?? ""}
+          <LockKeyhole size={14} />私有主题库 {remote && <small>{remote.length}</small>}
           <button type="button" className="icon" aria-label="刷新主题库" disabled={busy}
             onClick={() => { setRefresh(value => value + 1); setMenu(""); }}><RefreshCw size={14} /></button>
         </div>
-        <small>仅管理员可见。各设备独立选择主题，取消预览仍保留模板。</small>
+        <small>仅管理员可见，各设备可选不同主题。</small>
         {remote?.length ? <ul>{remote.map(row)}</ul> : !remote && !error && <small>正在读取…</small>}
-      </>}
-      {local.length > 0 && <>
-        <div className="libraryHeading"><Monitor size={14} />本机主题 {local.length}</div>
+      </section>}
+      {local.length > 0 && <section aria-label="本机主题">
+        <div className="libraryHeading"><Monitor size={14} />本机主题 <small>{local.length}</small></div>
         <ul>{local.map(row)}</ul>
-      </>}
+      </section>}
       {error && <p role="alert">{error}</p>}
-    </section>
+      <label className="toggle themeScripts">
+        启用主题脚本
+        <input type="checkbox" checked={themes.script.enabled} onChange={e => themes.script.toggle(e.target.checked)} />
+      </label>
+      {theme?.script && !!theme.permissions.length && (
+        <small>脚本权限 · {theme.permissions.map((name) => ({
+          events: "交互与时间", ui: "主题元素与动画", storage: "独立存储", media: "音视频控制",
+          bookmarks: "书签统计", appearance: "外观", canvas: "画布绘图与动画",
+        })[name]).join("、")}</small>
+      )}
+      {theme?.script && <ThemeTools theme={theme} script={themes.script} settings={themes.settings}
+        preview={themes.preview} />}
+    </div>
   );
 }
