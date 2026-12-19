@@ -1,4 +1,4 @@
-import bundled from "../../themes/pixel/theme.json" with { type: "json" };
+import { builtins } from "./builtins.ts";
 import { maxDuration, maxStartupBytes, sizes, startupColor, startupImage, startupImages, type Startup } from "./startupConfig.ts";
 import type { Assets } from "./assets.ts";
 import type { Theme } from "./template.ts";
@@ -68,10 +68,11 @@ export const startupScript = `(() => {
     const id = document.currentScript?.dataset.admin === "true" && localStorage.getItem("${privateKey}");
     const privateSelection = /^[a-f0-9]{64}$/.test(id);
     const active = privateSelection ? "private" : read("${activeKey}");
-    if (active !== "pixel" && active !== "custom" && !privateSelection) return;
-    const pixel = active === "pixel";
-    const key = privateSelection ? "private:" + id : pixel ? "pixel" : localStorage.getItem("${storageKey}");
-    const validKey = privateSelection || pixel || /^(idb:([0-9]{1,8}:[0-9]{1,10}|[a-f0-9]{64})|local:[a-f0-9]{64})$/.test(key);
+    const bundled = ${JSON.stringify(builtins).replaceAll("<", "\\u003c")};
+    const builtin = Object.hasOwn(bundled, active);
+    if (!builtin && active !== "custom" && !privateSelection) return;
+    const key = privateSelection ? "private:" + id : builtin ? active : localStorage.getItem("${storageKey}");
+    const validKey = privateSelection || builtin || /^(idb:([0-9]{1,8}:[0-9]{1,10}|[a-f0-9]{64})|local:[a-f0-9]{64})$/.test(key);
     const set = (name, value) => root.style.setProperty(name, value);
     const hex = value => typeof value === "string" && ${startupColor}.test(value);
     const percent = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -113,8 +114,8 @@ export const startupScript = `(() => {
     // Treat storage as untrusted. Only literal values and bounded raster data reach host CSS.
     try {
       let config, images;
-      if (pixel) {
-        config = ${JSON.stringify(bundled.startup).replaceAll("<", "\\u003c")};
+      if (builtin) {
+        config = bundled[active].startup;
         images = JSON.parse(document.currentScript?.dataset.images || "{}");
       } else {
         const raw = (privateSelection ? sessionStorage : localStorage).getItem("${startupKey}");
@@ -143,7 +144,7 @@ export const startupScript = `(() => {
             set("--startup-gradient", "linear-gradient(" + g.join(",") + ")");
         }
         const image = typeof scene.image === "string" && images?.[scene.image];
-        if (typeof image === "string" && (pixel || ${startupImage}.test(image)))
+        if (typeof image === "string" && (builtin || ${startupImage}.test(image)))
           set("--startup-image", 'url("' + image + '")');
         const sizes = ${JSON.stringify(sizes)};
         if (typeof scene.backgroundSize === "string" && Object.hasOwn(sizes, scene.backgroundSize))

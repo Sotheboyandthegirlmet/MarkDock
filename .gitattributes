@@ -5,3 +5,7 @@ themes/pixel/**/*.json text eol=lf
 themes/linear/**/*.html text eol=lf
 themes/linear/**/*.css text eol=lf
 themes/linear/**/*.json text eol=lf
+themes/pine-lake/**/*.html text eol=lf
+themes/pine-lake/**/*.css text eol=lf
+themes/pine-lake/**/*.json text eol=lf
+themes/pine-lake/**/*.js text eol=lf

@@ -684,6 +684,8 @@ CSS 支持本地图片和 WOFF2、WOFF、TTF、OTF 字体。多倍图使用下�
 
 ## JavaScript 沙盒
 
+内置的[松湖物语](../themes/pine-lake/)是可直接预览的 v3 示例。在「外观设置 → 主题库」选择它，或下载[主题 ZIP](../public/themes/pine-lake.zip)。入口 [theme.js](../themes/pine-lake/theme.js) 负责时间、天气、手记和设置，[scripts](../themes/pine-lake/scripts/) 分别实现人物作息、湖畔和木屋绘制。可对照「主题开发者工具」查看运行状态和资源用量。
+
 在[最小主题](#最小主题)的基础上，将 `theme.json` 改为下面的内容，并在 ZIP 根目录添加 UTF-8 编码的 `theme.js`。脚本声明与文件必须同时提供或同时省略。入口固定为 `theme.js`。`permissions` 可省略，默认空数组。只申请需要的权限，未知或重复权限会导致导入失败。
 
 ```json

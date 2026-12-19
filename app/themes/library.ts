@@ -1,5 +1,6 @@
 import { discardPackage, loadTheme, packageId, savePackage, type LoadedTheme } from "./cache.ts";
 import { activeKey, privateKey, storageKey } from "./startup.ts";
+import { isBuiltin } from "./builtins.ts";
 
 
 const localPrefix = "markdock.library.";
@@ -38,12 +39,12 @@ export async function listLocal(previous: string | null) {
     try {
       const item = JSON.parse(localStorage.getItem(key)!);
       if (item && key === localPrefix + item.id && validId.test(item.id) &&
-          typeof item.name === "string" && typeof item.source === "string" && item.source !== "pixel" &&
+          typeof item.name === "string" && typeof item.source === "string" && !isBuiltin(item.source) &&
           Number.isSafeInteger(item.size) && [1, 2, 3].includes(item.version)) items.push(item);
     } catch { /* A damaged record must not hide the rest of the library. */ }
   }
   // The old single selection may be inactive (e.g. the user switched to Linear).
-  if (previous && !items.some(item => localRef(item) === previous || item.source === previous)) {
+  if (previous && !isBuiltin(previous) && !items.some(item => localRef(item) === previous || item.source === previous)) {
     try {
       const old = await loadTheme(localSource(previous));
       const id = packageId(old.bytes);

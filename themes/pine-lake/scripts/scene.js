@@ -15,7 +15,7 @@ export function orbit(hour, map) {
   return { day, x: round(east + u * (west - east)), y: round((map.tall ? 110 : 61) - 23 * sin(PI * u)) }
 }
 
-function light(hour) {
+export function light(hour) {
   const noon = 6 - abs(hour - 12)
   // Three hand-coloured rows per atlas, cross-faded at dawn and dusk.
   return noon > 0 ? [0, 1, clamp(1 - noon / 2)] : [1, 2, clamp(-noon / 1.45)]
@@ -32,7 +32,7 @@ function layer(ctx, path, h, rows, x = 0, y = 0, w = 640, scale = 1, opacity = 1
   ctx.globalAlpha = 1
 }
 
-function glow(ctx, x, y, r, color) {
+export function glow(ctx, x, y, r, color) {
   const halo = ctx.createRadialGradient(x, y, 1, x, y, r)
   halo.addColorStop(0, color)
   halo.addColorStop(1, "#ffffff00")
@@ -44,7 +44,7 @@ function sky(ctx, world, rows, body, night) {
   const { t, cover, wind } = world
   const { width, shore } = world.map
   layer(ctx, "assets/sky.png", 144, rows, 0, 0, width, 1, 1, shore)
-  if (night > .1) {
+  if (night > .1 && !world.wet) {
     ctx.globalAlpha = night
     for (let i = 0; i < 13; i++) {
       const z = round(3 + 8 * (.5 + .5 * sin(t * 2 + i * 8)))
@@ -65,6 +65,21 @@ function sky(ctx, world, rows, body, night) {
     const scale = .28 + i % 4 * .138 + cover * .27
     layer(ctx, "assets/clouds.png", 48, rows, x, 7 + (i * 39) % (shore - 71), 192, scale, .84)
   }
+  const afterRain = t - world.rainbow
+  if (body.day && afterRain < 28 && !world.wet && !world.frost) {
+    // Low, translucent bow behind the ridge, fading into the returning sun.
+    const x = round(width * .68), y = shore + 11
+    ctx.globalAlpha = .32 * clamp(afterRain / 3) * clamp((28 - afterRain) / 7)
+    ctx.lineWidth = 3
+    for (const [i, color] of ["#ff9876", "#ffd977", "#fffaaf", "#70f5cb", "#72c6ff", "#c5abff"].entries()) {
+      ctx.strokeStyle = color
+      ctx.beginPath()
+      ctx.arc(x, y, shore - 18 - i * 3, PI, 2 * PI)
+      ctx.stroke()
+    }
+    ctx.lineWidth = 1
+    ctx.globalAlpha = 1
+  }
   if (cover > 0) {
     ctx.fillStyle = "#253154"
     ctx.globalAlpha = cover * .53
@@ -72,9 +87,11 @@ function sky(ctx, world, rows, body, night) {
     ctx.globalAlpha = 1
   }
   const { x, y, day } = body
+  ctx.globalAlpha = world.drag || world.hover ? 1 : 1 - .67 * cover
   glow(ctx, x, y, round(67 + sin(t * 1.8) * 4), day ? "#fff695da" : "#b6e2ffb5")
   const cell = day ? (world.hour < 7.25 || world.hour > 16.75 ? 2 : 0) : 1
   ctx.drawImage(sprites, cell * 64, 0, 64, 64, x - 32, y - 32, 64, 64)
+  ctx.globalAlpha = 1
   if (world.hover || world.drag) {
     ctx.fillStyle = "#fff8dfbd"
     ctx.beginPath()
@@ -90,63 +107,76 @@ function sky(ctx, world, rows, body, night) {
   }
 }
 
-function cascade(ctx, world, night) {
-  const { width, shore } = world.map
-  const x = width - 109, y = shore - 29
-  ctx.fillStyle = night > .5 ? "#8be7ff" : "#f7fffe"
-  ctx.globalAlpha = .7 - night * .28
-  ctx.beginPath()
-  for (let i = 0; i < 27; i++) {
-    const k = i % 3
-    const u = x - 7 - k * 3 + i * 11 % (15 + k * 6)
-    const v = y + k * 16 + (i * 5 + floor(world.t * (33 + i % 7))) % 14
-    ctx.rect(u, v, i % 2 + 1, i % 5 + 1)
-  }
-  for (let i = 0; i < 10; i++) {
-    const p = (world.t * 1.3 + i * .381) % 1
-    ctx.rect(round(x + (i - 4) * (3 + p * 2)), round(y + 50 - p * (1 - p) * 28), 3, 2)
-    ctx.rect(x + (i - 4) * 4, round(y + 50 + 10 * p), 9, 1)
-  }
-  ctx.fill()
-  ctx.globalAlpha = 1
-}
-
-function flotilla(ctx, world, night) {
-  const { width, shore, height } = world.map
-  const { t } = world
-  const friends = "assets/friends.png"
-  const x = round(width * (.5 + .29 * sin(t * .058 - 1.1)))
-  const y = round(shore + 39 + 3 * sin(t * .39) + sin(t * 2.1))
-  const cell = night > .5 ? 135 : 77
-  ctx.drawImage(friends, cell, 98, 52, 40, x - 26, y - 39, 52, 40)
-  // Reflect the sail in short horizontal strips that drift on the waves.
-  ctx.globalAlpha = .28
-  for (let i = 0; i < 7; i++) {
-    const drift = round(3 * sin(i * 2 + t * 2.5))
-    ctx.drawImage(friends, cell, 133 - i * 5, 52, 3, x - 26 + drift, y + 2 + i * 3, 52, 2)
-  }
-  ctx.globalAlpha = 1
-  if (night > .4) glow(ctx, x + 1, y - 11, 14, "#ffda75d8")
-  if (night > .6 || world.storm) return
-  const dir = cos(t * .14) < 0 ? -1 : 1
+function ducks(ctx, world, night) {
+  if (night > .35 || world.wet || world.frost) return
+  const { t, map, family } = world
+  const { width, height, tall } = map
+  const feed = family.brother.job === "喂鸭" ? family.brother.work : 0
+  const near = clamp(min(feed, 9 - feed) / 2)
+  const pier = tall ? 166 : 196
+  const swim = width * (.56 + .093 * sin(t * .14))
+  const x = round(swim + (pier + 61 - swim) * near)
+  const y = height - 95 + round(near * (tall ? 2 : 5))
+  const dir = near ? (feed < 7 ? -1 : 1) : (cos(t * .14) < 0 ? -1 : 1)
   ctx.save()
-  ctx.translate(round(width * .56 + width * .10 * sin(t * .14)), height - 90)
+  ctx.translate(x, y)
   ctx.scale(dir, 1)
   for (let i = 0; i < 4; i++) {
     const size = i ? 13 : 21
-    const u = -i * 17, v = round(sin(t * 2 - i) * 2 + i * 1.6)
-    ctx.drawImage(friends, i ? 45 : 20, 98, 23, 18, u - size, v - round(size * .72), size, round(size * .8))
+    const u = -i * 17, v = round(sin(t * 2 - i) * 2 + i * 1.6 + near * 2 * sin(t * 6 - i))
+    ctx.drawImage("assets/friends.png", i ? 45 : 20, 98, 23, 18, u - size, v - round(size * .72), size, round(size * .8))
     ctx.fillStyle = "#d3fff9"
     ctx.fillRect(u - size - 5, v + 2, 9, 1)
   }
   ctx.restore()
 }
 
+// Lanterns drift away from the shore. Store proportional coordinates so
+// they stay on the water when switching between portrait and landscape.
+export function launch(world, x, y) {
+  const { width, shore, height } = world.map
+  if (world.lights.length >= 6) world.lights.shift()
+  world.lights.push({ u: x / width, v: (y - shore) / (height - 64 - shore), born: world.t })
+}
+
+function lanterns(ctx, world) {
+  const { t, map, family, lamp } = world
+  const { width, height, shore } = map
+  if (world.wet || world.hour >= 6 && world.hour < 18) {
+    world.lights.length = 0
+    return
+  }
+  for (const p of family.actors) {
+    if (p.person.job !== "放灯" || p.person.work < 2.5 || t < p.person.nextLamp) continue
+    p.person.nextLamp = t + 5
+    launch(world, p.x + (p.person.girl ? -12 : 46), height - (p.person.girl ? 74 : 104))
+  }
+  for (const item of world.lights) {
+    const a = (t - item.born) / 23
+    if (a >= 1) continue
+    const x = round(width * (item.u + (.5 - item.u) * a) + 10 * sin(5 * a))
+    const y = round(shore + item.v * (height - 64 - shore) * (1 - a * .84) + sin(t * 3))
+    const r = round(6 - 3 * a)
+    ctx.globalAlpha = clamp(5 - a * 5)
+    glow(ctx, x, y - 4, r * 4, lamp + "a0")
+    ctx.fillStyle = "#a44a38"
+    ctx.fillRect(x - r - 2, y - 2, 2 * r + 4, 3)
+    ctx.fillStyle = lamp
+    ctx.fillRect(x - r, y - 3, r * 2, 2)
+    ctx.fillRect(x - 2, y - 8, 5, 6)
+    ctx.fillStyle = "#fffce4"
+    ctx.fillRect(x, y - 8, 2, 4)
+    ctx.globalAlpha = clamp(5 - a * 5) * .55
+    ctx.fillStyle = lamp
+    for (let i = 1; i <= 4; i++) ctx.fillRect(x - r + round(3 * sin(t * 3 + i)), y + i * 3, 2 * r - i, 1)
+    ctx.globalAlpha = 1
+  }
+}
+
 function lake(ctx, world, body, night) {
   const { t, ripple } = world
   const { width, height, shore } = world.map
   const depth = height - 63 - shore
-  cascade(ctx, world, night)
   ctx.fillStyle = body.day ? "#fff8a0" : "#d2e9ff"
   ctx.globalAlpha = .67 - .4 * world.cover
   ctx.beginPath()
@@ -167,10 +197,11 @@ function lake(ctx, world, body, night) {
     if (len === 9 && i % 2) ctx.rect(x + 4, y - 2, 1, 5)
   }
   ctx.fill()
-  flotilla(ctx, world, night)
+  ducks(ctx, world, night)
+  lanterns(ctx, world)
   const clicked = ripple && t - ripple.time < 1.6
   const jump = clicked ? t - ripple.time : (t + 2) % 12
-  if (jump < 1.6) {
+  if (jump < 1.6 && (clicked || !world.wet && !world.frost && body.day)) {
     const x = clicked ? ripple.x : round(width * .66)
     const y = clicked ? ripple.y : height - 114
     const p = min(jump / .8, 1)
@@ -197,7 +228,7 @@ function rings(ctx, x, y, age) {
 
 function house(ctx, world, night) {
   const { family, t, period, cover } = world
-  const cooking = period !== "out" && period !== "night"
+  const cooking = family.route === "home" && period !== "night" && (!family.brother.distance || !family.sister.distance)
   if (family.doorTime > 0) {
     ctx.fillStyle = "#341d31"
     ctx.fillRect(185, 178, 16, 27)
@@ -207,26 +238,31 @@ function house(ctx, world, night) {
   }
   if (night || cooking || cover > .5) {
     const brightness = max(night, cooking ? 1 : 0, cover * .6)
-    for (const x of [135, 248]) glow(ctx, x, 186, 26, "#ffb62fc9")
+    for (const x of [135, 248]) {
+      glow(ctx, x, 186, 26, world.lamp + "bb")
+      ctx.fillStyle = world.lamp
+      ctx.fillRect(x - 2, 183, 5, 7)
+    }
     for (const x of [153, 208]) {
       glow(ctx, x + 5, 188, 28, "#ff9038c9")
       ctx.globalAlpha = brightness * (.93 + .07 * sin(t * 4 + x))
-      ctx.fillStyle = "#ffd069"
+      ctx.fillStyle = world.lamp
       for (const u of [x, x + 6]) {
         ctx.fillRect(u, 182, 5, 5)
         ctx.fillRect(u, 188, 5, 6)
       }
       ctx.globalAlpha = 1
     }
-    ctx.fillStyle = "#ffbb57"
+    ctx.fillStyle = world.lamp
     ctx.fillRect(196, 154, 4, 3)
     ctx.fillRect(201, 154, 4, 3)
     ctx.fillRect(196, 158, 4, 3)
     ctx.fillRect(201, 158, 4, 3)
-    if (cooking && !family.sister.distance) {
+    if (cooking) {
       // Moving silhouettes at the table.
       ctx.fillStyle = "#823833"
       for (const x of [154, 215]) {
+        if ((x === 154 ? family.brother : family.sister).distance) continue
         ctx.fillRect(x, 188 + round(sin(3 * t + x)), 3, 3)
         ctx.fillRect(x - 1, 192, 5, 2)
       }
@@ -245,10 +281,24 @@ function house(ctx, world, night) {
   }
 }
 
+function owl(ctx, world, night) {
+  world.owl = null
+  if (night < .45 || world.wet) return
+  const { t, map } = world
+  const age = t - (world.flight ?? -6)
+  const flying = age < 6
+  const p = flying ? sin(PI * age / 6) : 0
+  const x = round(map.width - 46 - p * map.width * .49)
+  const y = round(map.height - 87 - p * (map.tall ? 94 : 48) + p * 7 * sin(age * 4))
+  const pose = flying ? [2, 3, 4, 3][floor(t * 11) % 4] : t % 3.7 < .16 ? 1 : 0
+  world.owl = { x, y }
+  ctx.drawImage("assets/hearth.png", 124 + 52 * pose, 40, 52, 38, x - 18, y - 13, 36, 26)
+}
+
 function wildlife(ctx, world, night) {
   const { t } = world
   const { width, height, shore } = world.map
-  if (world.cover < .7 && night < .45) {
+  if (!world.wet && !world.frost && night < .45) {
     for (let i = 0; i < 5; i++) {
       const x = round((t * 14 + width / 2) % (width + 95) + abs(i - 2) * 13) - 65
       const y = round(shore - 79 + 9 * sin(t * .53 + i * .47)) + 4 * i
@@ -260,7 +310,8 @@ function wildlife(ctx, world, night) {
       ctx.drawImage(sprites, 64 + (floor(t * 9 + i) % 4) * 16, 80, 16, 16, x, y, 9, 9)
     }
   }
-  if (night > .1 && world.cover < .8) {
+  owl(ctx, world, night)
+  if (night > .1 && !world.wet && !world.frost) {
     for (let i = 0; i < 22; i++) {
       const x = round((i + .5) * width / 22 + 11 * cos(t * .87 + i * 2))
       const y = round(height - 66 + 32 * sin(i * 65) + 12 * sin(t + i))
@@ -322,7 +373,7 @@ function weather(ctx, world) {
     ctx.fillRect(0, 0, width, height)
     ctx.globalAlpha = 1
   }
-  // Petals blown over the meadow, even in fair weather.
+  if (world.wet || world.frost) return
   ctx.fillStyle = "#ffe7a6"
   ctx.beginPath()
   for (let i = 0; i < 17; i++) {
@@ -341,6 +392,11 @@ export function paint(ctx, world) {
   layer(ctx, tall ? "assets/valley-tall.png" : "assets/valley.png", height, rows, 0, 0, width)
   lake(ctx, world, body, night)
   layer(ctx, tall ? "assets/homestead-tall.png" : "assets/homestead.png", height, rows, 0, 0, width)
+  if (world.blanket > 0) {
+    ctx.globalAlpha = world.blanket * (.87 - night * .5)
+    ctx.drawImage(tall ? "assets/frost-tall.png" : "assets/frost.png", 0, height - 166)
+    ctx.globalAlpha = 1
+  }
   ctx.save()
   ctx.translate(-104, height - 272)
   house(ctx, world, night)

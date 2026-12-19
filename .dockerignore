@@ -2,6 +2,8 @@
 !app/
 !themes/pixel/assets/
 !themes/pixel/theme.json
+!themes/pine-lake/theme.json
+!themes/pine-lake/assets/day.png
 !public/
 !package.json
 !package-lock.json

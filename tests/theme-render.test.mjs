@@ -108,7 +108,10 @@ test("主题布局在外观设置中只渲染主题库入口，返回后恢复�
   assert.equal(document.querySelector("dialog .themeChoices, dialog .themeFiles, dialog .themeLibrary"), null);
   await click(document, entry);
   assert.equal(title(), "主题库");
-  assert.equal(document.querySelectorAll(".themeChoices button").length, 2);
+  assert.deepEqual(Array.from(document.querySelectorAll(".themeChoices button"), button => button.textContent.trim()),
+    ["Linear", "像素背包", "松湖物语"]);
+  assert.deepEqual(Array.from(document.querySelectorAll(".themeHeading a[download]"), link => link.pathname),
+    ["/themes/pixel.zip", "/themes/pine-lake.zip"]);
   assert.ok(document.querySelector('.themeFiles input[type="file"]'));
   assert.equal(document.querySelector("dialog .swatches"), null);
   await click(document, 'dialog [aria-label="返回外观设置"]');

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Check, CloudUpload, Download, Ellipsis, LockKeyhole, Monitor, RefreshCw, Trash2, Upload } from "lucide-react";
 import { addPrivate, itemKey, listLocal, listPrivate, packageFile, readItem, removeLocal, removePrivate, type LibraryItem } from "./library";
 import { storageKey } from "./startup";
+import { builtinKeys, builtins, builtinURL } from "./builtins";
 import { ThemeTools } from "./ThemeTools";
 import { readPreference, type useTheme } from "./useTheme";
 
@@ -126,7 +127,13 @@ export function ThemeLibrary({ admin, themes, close }: Props) {
       <section aria-label="内置主题">
         <div className="themeHeading">
           内置主题
-          <a download href={themes.pixel}><Download size={14} />下载像素主题示例</a>
+          <div className="themeDownloads">
+            {builtinKeys.map(key => (
+              <a key={key} download href={builtinURL(key)} aria-label={"下载" + builtins[key].name + " ZIP"}>
+                <Download size={14} />{builtins[key].name}
+              </a>
+            ))}
+          </div>
         </div>
         <div className="themeChoices">
           <button type="button" disabled={busy} aria-pressed={!theme} onClick={() => themes.apply(true)}>
@@ -134,12 +141,14 @@ export function ThemeLibrary({ admin, themes, close }: Props) {
             Linear
             {!theme && <Check size={16} />}
           </button>
-          <button type="button" disabled={busy} aria-pressed={themes.currentKey === "pixel"}
-            onClick={() => themes.inspect("pixel", close)}>
-            <span className="pixelSample" />
-            像素背包
-            {themes.currentKey === "pixel" && <Check size={16} />}
-          </button>
+          {builtinKeys.map(key => (
+            <button key={key} type="button" disabled={busy} aria-pressed={themes.currentKey === key}
+              onClick={() => themes.inspect(key, close)}>
+              <span className={builtins[key].sample} />
+              {builtins[key].name}
+              {themes.currentKey === key && <Check size={16} />}
+            </button>
+          ))}
         </div>
       </section>
       <div className="themeFiles">

@@ -1,18 +1,42 @@
 {
   "apiVersion": 3,
   "name": "松湖物语",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "MarkDock",
   "script": {
     "entry": "theme.js",
     "permissions": [
       "canvas",
       "events",
-      "ui"
+      "ui",
+      "media",
+      "storage",
+      "bookmarks"
     ],
     "fps": 30
   },
   "settings": [
+    {
+      "key": "start-fast",
+      "type": "switch",
+      "label": "打开时从清晨开始快进",
+      "default": false
+    },
+    {
+      "key": "lamp",
+      "type": "color",
+      "label": "木屋与湖畔的灯光",
+      "default": "#ffcf69"
+    },
+    {
+      "key": "volume",
+      "type": "slider",
+      "label": "留声机音量（下次播放生效）",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "default": 40
+    },
     {
       "key": "day-length",
       "type": "slider",

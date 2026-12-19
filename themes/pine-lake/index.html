@@ -16,22 +16,50 @@
       <ls-button name="speed"><span class="normal">快进</span><span class="fast">常速</span></ls-button>
       <ls-button name="sync">实时</ls-button>
     </div>
+    <ls-button name="music" class="record frame"><span class="start">♫ 播放</span><span class="stop">♫ 暂停</span></ls-button>
     <ls-button name="scenery" class="switch frame"><span class="view">观景</span><span class="open">书签</span></ls-button>
   </div>
-  <div class="tip">拖动日月调时间<span> · 点猫狗玩耍 · 点木屋进门</span></div>
+  <div class="guide">
+    <div class="diary"><ls-button name="journal"><i></i>手记</ls-button><span data-theme-id="count">0 / 8</span></div>
+    <span class="tip">拖动日月调时间 · 点人物换活动 · 点木屋进门</span>
+  </div>
 </header>
+<section class="album">
+  <div class="book frame">
+    <h2>松湖手记</h2>
+    <ul>
+      <li class="time"><i></i><b>追光</b>拖动太阳或月亮</li>
+      <li class="fish"><i></i><b>银鳞</b>白天轻点湖面</li>
+      <li class="cat"><i></i><b>呼噜噜</b>摸摸橘猫</li>
+      <li class="dog"><i></i><b>好朋友</b>和小狗打招呼</li>
+      <li class="trail"><i></i><b>新爱好</b>晴天白昼点一下兄妹</li>
+      <li class="rain"><i></i><b>檐下听雨</b>雨天陪家人待在屋里</li>
+      <li class="snow"><i></i><b>第一场雪</b>白天看哥哥堆好雪人</li>
+      <li class="light"><i></i><b>许愿</b>晴夜点湖面放灯</li>
+    </ul>
+    <p data-theme-id="garland">每枚星标都能点亮窗前的星灯</p>
+    <ls-button name="journal" class="return">合上手记</ls-button>
+  </div>
+</section>
+<ls-button name="visit" class="door"><span>走进木屋</span></ls-button>
+<div class="interior">
+  <ls-button name="visit" class="backdrop"><span>返回湖边</span></ls-button>
+  <section class="room">
+    <ls-canvas name="cabin" width="384" height="216"></ls-canvas>
+    <ls-button name="fire" class="spot fire"><span>添柴</span></ls-button>
+    <ls-button name="cat" class="spot cat"><span>摸摸橘猫</span></ls-button>
+    <ls-button name="dog" class="spot dog"><span>摸摸小狗</span></ls-button>
+    <ls-button name="music" class="spot player"><span class="start">播放圆舞曲</span><span class="stop">暂停圆舞曲</span></ls-button>
+    <div class="caption">
+      <span data-theme-id="indoors">松湖小屋</span>
+      <ls-button name="call" class="bell"><span class="call">喊回家</span><span class="leave">出门玩</span></ls-button>
+    </div>
+  </section>
+</div>
+<audio id="waltz" src="assets/waltz.ogg" controls preload="none" loop></audio>
 <details class="visit">
   <summary><span class="enter">走进木屋</span><span class="exit">返回湖边</span></summary>
-  <div class="room" aria-hidden="true">
-    <i class="fire"></i>
-    <i class="child boy"></i>
-    <i class="child girl"></i>
-    <i class="table"></i>
-    <i class="dish left"></i>
-    <i class="dish right"></i>
-    <i class="nap cat"></i>
-    <i class="nap dog"></i>
-  </div>
+  <div class="room still"></div>
 </details>
 <main class="shelf">
   <div class="top">

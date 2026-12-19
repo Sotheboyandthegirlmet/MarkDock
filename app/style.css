@@ -1271,9 +1271,11 @@ p[role="alert"],
   color: var(--active);
 }
 .themeHeading a:hover { text-decoration: underline }
+.themeDownloads { display: flex; flex-wrap: wrap; gap: 12px }
 .themeChoices button {
   position: relative;
   flex: 1;
+  min-width: 0;
   flex-direction: column;
   padding: 8px;
   border: 1px solid var(--line);
@@ -1328,6 +1330,16 @@ p[role="alert"],
 .pixelSample {
   background: url(/themes/pixel-preview.png) center / cover;
   image-rendering: pixelated;
+}
+.pineLakeSample {
+  background: url(../themes/pine-lake/assets/day.png) center bottom / 100% 100%;
+  image-rendering: pixelated;
+}
+@media (max-width: 420px) {
+  .themeChoices { gap: 6px }
+  .themeChoices button { padding: 5px; font-size: 12px }
+  .themeChoices span { height: 42px }
+  .themeChoices button > svg { top: 8px; right: 8px; width: 16px; height: 16px }
 }
 .themeFiles label {
   flex: 1;

@@ -80,78 +80,149 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--honey); out
 }
 .fast, [data-theme-fast="true"] .normal { display: none }
 [data-theme-fast="true"] .fast { display: inline }
-.tip {
-  position: fixed; top: clamp(70px, 3dvh + 56px, 88px); left: clamp(14px, 2.3vw, 40px);
-  padding: 4px 9px; border-radius: 3px; background: #0b203ab8;
-  font-size: 12px; color: #fffce1; pointer-events: none;
+.guide {
+  position: fixed; z-index: 1; top: clamp(70px, 3dvh + 56px, 88px); left: clamp(14px, 2.3vw, 40px);
+  display: flex; align-items: center; gap: 8px; color: #fffce1; font-size: 12px;
 }
-.ls-page:not([data-theme-ready]) :is(.controls, .switch, .tip, .automatic, .weather, .weather-icon, [data-theme-id="forecast"]) { display: none }
-/* Native disclosure, keyboard accessible even when the script is disabled.
-   Its closed hit area covers just the cabin, leaving the jetty interactive. */
-.visit summary {
-  position: fixed; z-index: 2; left: 4%; bottom: 18%; width: 17%; height: 21%;
+.diary, .tip, .caption {
+  padding: 4px 9px; border-radius: 3px; background: #0b203ad9;
+}
+.diary { position: relative; cursor: pointer }
+.diary button::after { content: ""; position: absolute; inset: 0 }
+.diary, .diary button { display: flex; align-items: center; gap: 5px }
+.diary span { color: var(--honey); font: 13px Trail, monospace }
+.diary i { width: 17px; height: 18px; background: url(assets/hearth.png) -110px -216px / 384px 320px; image-rendering: pixelated }
+.diary:hover { background: var(--plank); color: var(--honey) }
+.tip { pointer-events: none }
+.ls-page:not([data-theme-ready]) :is(.controls,.switch,.guide,.door,.automatic,.weather,.weather-icon,[data-theme-id="forecast"]),
+[data-theme-ready] .visit, .album, .interior, .record, .stop, [data-theme-music="true"] .start, audio { display: none }
+[data-theme-music="true"] .stop { display: inline }
+:is([data-theme-music="true"],[data-theme-inside="true"]) .record {
+  display: flex; justify-content: center; min-width: 72px; color: var(--honey); font-size: 14px;
+}
+[data-theme-journal="true"] .album {
+  position: fixed; inset: 0; z-index: 5; display: grid; place-items: center;
+  overflow: auto; padding: 14px; background: #051329a6;
+}
+[data-theme-journal="true"] :is(.shelf,.hud,.ls-dock,.door,.guide) { visibility: hidden }
+.book.frame {
+  position: relative; flex-direction: column; width: min(540px,100%); height: auto;
+  padding: 18px; gap: 14px; background: #142e40; box-shadow: 0 0 0 3px #07182d, inset 0 0 0 2px #b88049;
+}
+.book p { color: var(--mint); font-size: 12px; margin: 0; text-align: center }
+.book h2 { margin: 0; font-size: 20px; letter-spacing: 3px; color: var(--honey) }
+.book ul {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); width: 100%; gap: 10px;
+  padding: 0; margin: 0; list-style: none;
+}
+.book li {
+  position: relative; font-size: 12px; line-height: 1.45; color: var(--mint);
+  background: #0e2536; padding: 10px 4px 10px 65px; min-height: 70px;
+  border-radius: 4px; border: 1px dashed #496275;
+}
+.book b { display: block; font-size: 14px; padding-bottom: 4px; color: var(--paper) }
+.book i {
+  display: block; position: absolute; width: 48px; height: 48px; left: 8px; top: 50%; transform: translateY(-50%);
+  image-rendering: pixelated; background: url(assets/stamps.png) 0 0 / 800% 100%; filter: grayscale(calc(1 - var(--stamp,0))); opacity: var(--stamp,.46);
+}
+.book li:nth-child(2) i { background-position-x: 14.286% }
+.book li:nth-child(3) i { background-position-x: 28.571% }
+.book li:nth-child(4) i { background-position-x: 42.857% }
+.book li:nth-child(5) i { background-position-x: 57.143% }
+.book li:nth-child(6) i { background-position-x: 71.429% }
+.book li:nth-child(7) i { background-position-x: 85.714% }
+.book li:nth-child(8) i { background-position-x: 100% }
+[data-theme-stamp-time] .book .time, [data-theme-stamp-fish] .book .fish,
+[data-theme-stamp-cat] .book .cat, [data-theme-stamp-dog] .book .dog,
+[data-theme-stamp-trail] .book .trail, [data-theme-stamp-rain] .book .rain,
+[data-theme-stamp-snow] .book .snow, [data-theme-stamp-light] .book .light {
+  border: 1px solid #ce985b; background: #25404c; --stamp: 1;
+}
+.return { background: var(--honey); color: var(--ink); border-radius: 3px; padding: 6px 21px; font-weight: 700 }
+.return:hover { background: var(--paper) }
+/* The door and its five indoor actions have native keyboard targets.
+   Without scripts a disclosure still opens a furnished cabin. */
+.door, .visit summary {
+  position: fixed; z-index: 1; left: 4%; bottom: 18%; width: 17%; height: 21%;
   list-style: none; cursor: pointer;
 }
 .visit summary::-webkit-details-marker { display: none }
-.visit summary span {
+.door span, .visit summary span, .spot span, .backdrop span {
   position: absolute; top: 0; left: 50%; transform: translate(-50%, -100%);
   background: #182d42; color: var(--honey); border: 2px solid #659697; border-radius: 4px;
   white-space: nowrap; padding: 5px 12px; box-shadow: 0 3px var(--ink);
 }
 .visit:not([open]) .exit, .visit[open] .enter { display: none }
-.visit:not([open]) summary:not(:hover,:focus-visible) span { opacity: 0 }
-.visit[open] summary { inset: 0; width: 100%; height: 100%; background: #06153077 }
-.visit[open] .exit { top: calc(50% + min(24vw, 30dvh, 240px) + 10px); transform: translateX(-50%) }
-.ls-page:has(.visit[open]) :is(.shelf,.ls-dock,.switch,.tip) { display: none }
-[data-theme-drag="true"] .visit summary { pointer-events: none }
+.visit:not([open]) summary:not(:hover,:focus-visible) span,
+:is(.door,.spot):not(:hover,:focus-visible) span { opacity: 0 }
+.spot span, .door span { pointer-events: none; font-size: 13px }
+.visit[open] summary, .backdrop {
+  position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2;
+  background: radial-gradient(ellipse at center,#0f20356b,#071127ec);
+}
+.visit[open] .exit, .backdrop span {
+  top: auto; bottom: max(12px,4dvh); transform: translateX(-50%); font-size: 15px;
+}
+[data-theme-inside="true"] .interior { display: block }
+[data-theme-inside="true"] .landscape { filter: blur(5px); transform: scale(1.025) }
+.backdrop:focus-visible span { outline: 2px solid var(--honey); outline-offset: 3px }
+[data-theme-inside="true"] :is(.door,.shelf,.ls-dock,.switch,.guide),
+.ls-page:has(.visit[open]) :is(.shelf,.ls-dock,.switch,.guide) { display: none }
+[data-theme-inside="true"] :is(.almanac,.controls) { display: flex }
+[data-theme-drag="true"] :is(.door,.guide) { pointer-events: none }
 .room {
-  position: fixed; left: 50%; top: 50%; z-index: 2; transform: translate(-50%, -50%);
-  pointer-events: none; image-rendering: pixelated; overflow: hidden;
-  font-size: min(.29vw, .35dvh, 3px); width: 300em; height: 162em;
+  position: fixed; left: 50%; top: 50%; z-index: 2; transform: translate(-50%,-50%);
+  width: min(94vw, calc((100dvh - 172px) * 1.77778), 1152px);
+  aspect-ratio: 16/9; image-rendering: pixelated; box-shadow: 0 12px 0 #06122166;
 }
-.room, .room i { background: url(assets/cabin.png) 0 0 / 300em 222em no-repeat }
-.room i { position: absolute; display: block }
-.room .fire {
-  width: 29em; height: 21em; top: 57em; left: 27em; background-position: -181em -168em;
-  animation: hearth .55s steps(4) infinite;
+.room img { width: 100%; height: 100%; display: block; pointer-events: none }
+.still { pointer-events: none; background: center / 100% 100% url(assets/indoors.png) }
+.spot { position: absolute }
+.room .cat { left: 13%; top: 65%; width: 21%; height: 26% }
+.room .dog { left: 65%; top: 65%; width: 19%; height: 26% }
+.room .fire { left: 7%; top: 27%; width: 18%; height: 26% }
+.room .player { left: 84%; top: 61%; width: 13%; height: 31% }
+.room .player span { left: auto; right: 0; transform: translateY(-100%) }
+.ls-page:not([data-theme-angler-home="true"]) .room .cat,
+.ls-page:not([data-theme-picker-home="true"]) .room .dog { display: none }
+.bell { margin-left: 8px; padding: 2px 8px; background: var(--honey); color: var(--ink); font-weight: bold; border-radius: 2px }
+.bell:hover { background: var(--paper) }
+.bell .leave, [data-theme-called="true"] .call,
+.ls-page:not([data-theme-can-call="true"]) .bell { display: none }
+[data-theme-called="true"] .leave { display: inline }
+.caption {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 8px;
+  white-space: nowrap; font-size: 14px; color: var(--paper);
 }
-@keyframes hearth { to { background-position: -297em -168em } }
-.room .table { left: 108em; top: 90em; width: 84em; height: 37em; background-position: 0 -165em }
-.room .child {
-  top: 65em; width: 32em; height: 32em;
-  background: url(assets/siblings.png) -128em 0 / 320em 128em no-repeat;
-  animation: breathing 1.6s steps(2) infinite alternate;
-}
-.room .boy { left: 113em }
-.room .girl { left: 153em; background-position-y: -96em; animation-delay: -.7s }
-.room .dish { top: 89em; width: 26em; height: 21em; background-position: -86em -165em }
-.room .left { left: 115em }
-.room .right { left: 157em }
-[data-theme-period="lunch"] .dish { background-position-x: -114em }
-[data-theme-period="dinner"] .dish { background-position-x: -142em }
-.room .nap {
-  top: 114em; width: 29em; height: 21em; background-position: -5em -199em;
-  animation: breathing 1.3s steps(2) infinite alternate;
-}
-.room .cat { left: 70em }
-.room .dog { left: 200em; background-position-x: -41em; animation-delay: -.8s }
-@keyframes breathing { to { transform: translateY(-2em) } }
-[data-theme-period="out"] .room :is(.child,.nap,.dish), [data-theme-period="night"] .dish { display: none }
-.ls-page:not([data-theme-angler-home="true"]) .room :is(.boy,.cat),
-.ls-page:not([data-theme-picker-home="true"]) .room :is(.girl,.dog),
-.ls-page:not([data-theme-ready]) .room .dish { display: none }
-[data-theme-period="night"] .room { filter: brightness(.76) }
-[data-theme-period="night"] .room::after {
-  content: ""; position: absolute; top: 19em; left: 135em; width: 39em; height: 39em;
-  background: radial-gradient(circle at 75% 22%, #fffbd1 0 5em, transparent 5.5em), #172a62c9;
-}
-[data-theme-period="night"] .child { top: 59em; height: 18em; background-position-x: -256em }
-[data-theme-period="night"] .boy { left: 209em }
-[data-theme-period="night"] .girl { left: 249em }
 @media (max-aspect-ratio: 24/25) {
-  .visit:not([open]) summary { left: 7%; bottom: 9%; width: 26%; height: 12% }
+  .door, .visit:not([open]) summary { left: 7%; bottom: 9%; width: 26%; height: 12% }
   .ls-page .landscape { background-image: url(assets/portrait.png) }
   .ls-page:not([data-theme-ready])[data-period="night"] .landscape { filter: brightness(.55) }
+  .guide { top: 60px; left: 11px }
+  .room { width: 98vw }
+  .visit[open] .exit, .backdrop span { top: calc(50% + 28vw + 24px); bottom: auto }
+}
+@media (max-width: 520px) {
+  .book.frame { padding: 12px; gap: 10px }
+  .book ul { gap: 6px }
+  .book li { padding: 7px 2px; text-align: center; font-size: 11px }
+  .book b { font-size: 13px; padding-bottom: 2px }
+  .book i { position: static; margin: 0 auto; transform: none; width: 36px; height: 36px }
+  .record.frame { font-size: 12px; min-width: 55px }
+  [data-theme-music="true"]:not([data-theme-inside="true"]) .record { position: fixed; top: 55px; right: 12px }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .guide { top: 50px }
+  .book.frame { padding: 12px; gap: 8px }
+  .book li { min-height: 44px; padding-block: 2px }
+  .book b { padding-bottom: 0 }
+  .book ul { gap: 6px }
+  .book .return { padding: 3px 16px }
+  .book i { width: 40px; height: 40px }
+  .book h2 { font-size: 16px }
+  .room { width: min(78vw,calc((100dvh - 100px) * 1.77778)) }
+  .caption { bottom: auto; top: 100%; margin-top: 4px; font-size: 12px }
+  .visit[open] .exit, .backdrop span { left: auto; right: 1.5vw; transform: none; font-size: 12px; padding: 5px }
 }
 .switch {
   justify-content: center; gap: 8px; min-width: 88px;
@@ -165,7 +236,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--honey); out
 }
 .switch:hover, .switch:focus-visible { color: #fff; background: #2b4a5c }
 .switch .open { display: none }
-[data-theme-scenery="true"] :is(.shelf,.almanac,.controls,.tip,.ls-dock,.switch .view) { display: none }
+[data-theme-scenery="true"]:not([data-theme-inside="true"]) :is(.shelf,.almanac,.controls,.guide,.ls-dock,.switch .view) { display: none }
 [data-theme-scenery="true"] .switch { margin-left: auto; opacity: .75 }
 [data-theme-scenery="true"] .switch:is(:hover,:focus-visible) { opacity: 1 }
 [data-theme-scenery="true"] .switch .open { display: inline }

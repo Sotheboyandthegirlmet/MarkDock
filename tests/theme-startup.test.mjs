@@ -62,6 +62,23 @@ test("文档示例可以直接选用包内图片，导入的像素背包与内�
   }
 });
 
+test("松湖物语首屏使用内置配色，忽略上次导入的启动画面并支持安全模式", t => {
+  const { w, root, store, boot, get } = browser(t);
+  const { startup } = unpack(readFileSync("public/themes/pine-lake.zip"));
+  saveStartup(key, config, theme().assets, store);
+  store.setItem("markdock.activeTheme", "pine-lake");
+  boot();
+  assert.equal(root.dataset.themeCover, "pine-lake");
+  assert.equal(root.style.getPropertyValue("--theme-background"), startup.background);
+  assert.equal(get("image"), "");
+  assert.equal(get("panel"), startup.skeleton.panel);
+  assert.equal(get("duration"), startup.transition.duration + "ms");
+  finishThemeStartup(root);
+  w.history.replaceState(null, "", "/?safe=1");
+  boot();
+  assert.equal(root.dataset.themeCover, undefined);
+});
+
 test("独立 v2 包按时段、深色、窄屏逐层覆盖，复用相同封面并保留未覆盖的配色", t => {
   const pkg = theme();
   for (const dark of [false, true]) {

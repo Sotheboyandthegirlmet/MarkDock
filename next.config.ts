@@ -22,10 +22,16 @@ const compiler = createHash("sha256")
   .update(require("tailwindcss/package.json").version)
   .update(themeCSS)
   .digest("hex");
-const pixel = createHash("sha256").update(readFileSync("public/themes/pixel.zip")).digest("hex");
+const themeVersion = (name: string) =>
+  createHash("sha256").update(readFileSync("public/themes/" + name + ".zip")).digest("hex");
 
 const config: NextConfig = {
-  env: { MARKDOCK_THEME_CSS: themeCSS, MARKDOCK_THEME_COMPILER: compiler, MARKDOCK_PIXEL_VERSION: pixel },
+  env: {
+    MARKDOCK_THEME_CSS: themeCSS,
+    MARKDOCK_THEME_COMPILER: compiler,
+    MARKDOCK_PIXEL_VERSION: themeVersion("pixel"),
+    MARKDOCK_PINE_LAKE_VERSION: themeVersion("pine-lake"),
+  },
   output: "standalone",
   devIndicators: false,
   agentRules: false,

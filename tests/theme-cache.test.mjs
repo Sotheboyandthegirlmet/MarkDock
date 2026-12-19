@@ -13,6 +13,7 @@ const require = createRequire(import.meta.url);
 process.env.MARKDOCK_THEME_CSS = readFileSync(require.resolve("tailwindcss/theme.css"), "utf8");
 process.env.MARKDOCK_THEME_COMPILER = "test-compiler";
 process.env.MARKDOCK_PIXEL_VERSION = "test-pixel";
+process.env.MARKDOCK_PINE_LAKE_VERSION = "test-lake";
 const { discardPackage, loadTheme, savePackage } = await import("../app/themes/cache.ts");
 const { addLocal, listLocal, localSource, readItem, removeLocal, selectLocal } = await import("../app/themes/library.ts");
 const zip = readFileSync("public/themes/pixel.zip");
@@ -172,10 +173,35 @@ test("内置包命中免下载，只有内置资源版本变化才重新下载",
   await editEntry("pixel", (entry) => { entry.compiler = "old"; });
   assert.equal((await loadTheme("pixel")).cached, false);
   assert.equal(fetch.mock.callCount(), 1);
-  await editEntry("pixel", (entry) => { entry.pixelVersion = "previous"; });
+  await editEntry("pixel", (entry) => { entry.builtinVersion = "previous"; });
   assert.equal((await loadTheme("pixel")).cached, false);
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(fetch.mock.calls[1].arguments[0], "/themes/pixel.zip?v=test-pixel");
+});
+
+test("松湖物语与像素背包独立缓存，升级松湖时不影响旧版背包缓存", async t => {
+  const pine = readFileSync("public/themes/pine-lake.zip");
+  const fetch = t.mock.method(global, "fetch", async url => new Response(url.includes("pine-lake") ? pine : zip));
+  await loadTheme("pixel");
+  await editEntry("pixel", entry => {
+    entry.pixelVersion = entry.builtinVersion;
+    delete entry.builtinVersion;
+  });
+  const first = await loadTheme("pine-lake");
+  assert.equal(first.key, "pine-lake");
+  assert.equal(first.cached, false);
+  const warm = await loadTheme("pine-lake");
+  assert.equal(warm.cached, true);
+  assert.equal(warm.theme.name, "松湖物语");
+  assert.ok(warm.theme.modules["scripts/cabin.js"]);
+  assert.deepEqual(warm.theme.settings, first.theme.settings);
+  assert.equal(warm.theme.storageId, first.theme.storageId);
+  await editEntry("pine-lake", entry => { entry.builtinVersion = "previous"; });
+  assert.equal((await loadTheme("pine-lake")).cached, false);
+  assert.equal((await loadTheme("pixel")).cached, true);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
+    "/themes/pixel.zip?v=test-pixel", "/themes/pine-lake.zip?v=test-lake", "/themes/pine-lake.zip?v=test-lake",
+  ]);
 });
 
 test("首屏提前读取当前包，恢复复用同一笔读取，换包时忽略旧数据", async t => {

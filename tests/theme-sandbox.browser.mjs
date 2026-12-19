@@ -142,6 +142,59 @@ test("刷新前的第一帧跟随内置和本机主题，Linear 不闪现", asyn
   }
 });
 
+test("第三个内置主题松湖物语按需加载，取消预览、应用、刷新和停用脚本保留正确选择", async t => {
+  const origin = await testOrigin(t);
+  const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  page.setDefaultTimeout(10000);
+  const packages = [];
+  page.on("request", request => {
+    if (request.url().includes("/themes/pine-lake.zip")) packages.push(request.url());
+  });
+  await page.goto(origin);
+  const frame = page.frameLocator("iframe.themeFrame");
+  const lake = page.getByRole("button", { name: "松湖物语", exact: true });
+  const ready = frame.locator('[data-theme-ready="true"]');
+  await openLibrary(page);
+  assert.deepEqual(await page.locator(".themeChoices button").allTextContents(), ["Linear", "像素背包", "松湖物语"]);
+  assert.ok(await page.locator(".themeChoices").evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert.equal(packages.length, 0);
+  await lake.click();
+  await ready.waitFor();
+  await page.getByText("取消预览", { exact: true }).click();
+  await page.locator(".previewBar").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => localStorage.getItem("markdock.activeTheme")), null);
+  await openLibrary(page);
+  await lake.click();
+  await ready.waitFor();
+  await page.locator(".previewBar .primary").click();
+  await page.locator(".previewBar").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => localStorage.getItem("markdock.activeTheme")), "pine-lake");
+  await openLibrary(page, frame);
+  assert.equal(await lake.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator(".librarySelect").count(), 0);
+  const demo = page.getByLabel("打开时从清晨开始快进");
+  await demo.check();
+  await frame.locator('[data-theme-fast="true"]').waitFor({ state: "attached" });
+  const cover = await firstPaint(page);
+  assert.equal(cover.theme, "pine-lake");
+  assert.equal(cover.color, "rgb(19, 55, 75)");
+  assert.equal(cover.board, "none");
+  await ready.waitFor();
+  assert.equal(await ready.getAttribute("data-theme-fast"), "true");
+  assert.equal(packages.length, 1);
+  assert.match(packages[0], /pine-lake\.zip\?v=[a-f0-9]{64}$/);
+  await openLibrary(page, frame);
+  await page.getByLabel("启用主题脚本").uncheck();
+  await ready.waitFor({ state: "detached" });
+  await frame.getByRole("searchbox").waitFor({ state: "attached" });
+  assert.equal(await lake.getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", { name: "Linear", exact: true }).click();
+  await page.locator("iframe.themeFrame").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => localStorage.getItem("markdock.activeTheme")), null);
+});
+
 test("鼠标打开弹窗和菜单不选中按钮，键盘仍能定位操作", async t => {
   const origin = await testOrigin(t);
   const browser = await chromium.launch({ channel: process.env.MARKDOCK_BROWSER || "chrome" });

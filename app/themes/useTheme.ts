@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { createDiagnostics } from "./sandbox/diagnostics";
 import { settingValues } from "./sandbox/settings";
 import type { Settings } from "./sandbox/protocol";
-import { loadTheme, packageId, pixelURL, savePackage, type LoadedTheme } from "./cache";
+import { loadTheme, packageId, savePackage, type LoadedTheme } from "./cache";
+import { isBuiltin, type Builtin } from "./builtins";
 import { addLocal, addPrivate, itemKey, localSource, readItem, readPrivate, selectLocal,
   type LibraryItem, type Selection } from "./library";
 import { activeKey, backgroundKey, clearPrivateStartup, finishThemeStartup, privateKey,
@@ -126,7 +127,7 @@ export function useTheme(admin: boolean) {
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const current = preview ?? active;
-  const currentKey = preview ? (preview.item ? itemKey(preview.item) : "pixel") : active?.selection;
+  const currentKey = preview ? (preview.item ? itemKey(preview.item) : preview.key) : active?.selection;
   const isPrivate = currentKey?.startsWith("private:");
   const theme = isPrivate && !admin ? null : current?.theme ?? null;
   const script = useScriptPreference(theme);
@@ -157,7 +158,7 @@ export function useTheme(admin: boolean) {
         if (document.documentElement.dataset.themeLoading === "timeout") return timeout();
         const id = admin && localStorage.getItem(privateKey);
         const key = readPreference(activeKey);
-        if (!id && key !== "pixel" && key !== "custom") return finishThemeStartup();
+        if (!id && !isBuiltin(key) && key !== "custom") return finishThemeStartup();
         window.addEventListener(startupTimeout, timeout, { signal });
         setBusy(true);
         if (id) {
@@ -165,12 +166,12 @@ export function useTheme(admin: boolean) {
           if (!signal.aborted) setActive({ key: result.key, theme: result.theme, selection: "private:" + id });
           return;
         }
-        const source = key === "pixel" ? "pixel" : readPreference(storageKey);
+        const source = isBuiltin(key) ? key : readPreference(storageKey);
         if (!source) throw new Error("未保存主题");
         const result = await loadTheme(localSource(source), signal);
         if (signal.aborted) return;
         setActive({ key: source.startsWith("local:") ? source : result.key, theme: result.theme,
-          selection: key === "custom" ? "local:" + packageId(result.bytes) : "pixel" });
+          selection: isBuiltin(key) ? key : "local:" + packageId(result.bytes) });
         if (key === "custom") {
           // Populate a missing record for themes installed before the startup extension.
           if (result.theme.startup && source.startsWith("idb:") && !(startupKey in localStorage) &&
@@ -193,13 +194,13 @@ export function useTheme(admin: boolean) {
     return () => controller.abort();
   }, [admin]);
 
-  async function inspect(input: "pixel" | LibraryItem | File, close: () => void) {
+  async function inspect(input: Builtin | LibraryItem | File, close: () => void) {
     if (busy) return;
     setBusy(true);
     setIssue("");
     try {
       let result: Selection;
-      if (input === "pixel") result = await loadTheme(input);
+      if (typeof input === "string") result = await loadTheme(input);
       else if (input instanceof File) {
         result = await loadTheme(input);
         // Import adds a reusable template. Applying it only changes this browser's selection.
@@ -229,7 +230,7 @@ export function useTheme(admin: boolean) {
           key = selectLocal(preview.item);
           saveStartup(key, preview.theme.startup, preview.theme.assets);
         } else {
-          localStorage.setItem(activeKey, "pixel");
+          localStorage.setItem(activeKey, preview.key);
           localStorage.removeItem(startupKey);
         }
         localStorage.removeItem(backgroundKey);
@@ -267,6 +268,5 @@ export function useTheme(admin: boolean) {
     settings,
     issue: issue || settings.issue || script.saveError || (theme?.script ? script.issue : ""),
     scriptWarning: preview || !theme?.script ? "" : script.warning,
-    pixel: pixelURL,
   };
 }
